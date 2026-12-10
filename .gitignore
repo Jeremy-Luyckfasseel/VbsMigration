@@ -1,0 +1,7 @@
+# Real config may contain server names of a real environment
+Config/VbsMigration.config.psd1
+
+# Generated output
+Output/
+Logs/
+testResults.xml

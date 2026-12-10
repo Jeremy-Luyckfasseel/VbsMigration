@@ -1,0 +1,8 @@
+Server,Source,Location,Script,ExpectedStatus
+DC01,GPO logon script,GPO 'Legacy Drive Mappings' (SYSVOL\Policies\{GUID}\User\Scripts\Logon),MapDrives.vbs,FullyConverted
+DC01,User logon script (NETLOGON),NETLOGON\NetlogonLogon.vbs (scriptPath of labuser1),NetlogonLogon.vbs,ReviewNeeded
+SRV01,Scheduled task,Task '\Lab\Legacy Cleanup' runs cscript.exe,CleanupTemp.vbs,ReviewNeeded
+SRV01,Script folder,C:\Scripts\Legacy,CleanupTemp.vbs,ReviewNeeded
+SRV01,Script folder,C:\Scripts\Legacy,CopyDefaults.vbs,FullyConverted
+SRV01,Script folder,C:\Scripts\Legacy,Inventory.vbs,NotConvertible
+SRV01,Script folder,C:\Scripts\Legacy\run-legacy.cmd (calls Inventory.vbs),run-legacy.cmd,Reference
