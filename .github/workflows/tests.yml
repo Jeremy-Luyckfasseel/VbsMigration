@@ -8,13 +8,14 @@ jobs:
   test:
     runs-on: windows-latest
     strategy:
+      fail-fast: false              # let both shells finish, even if one fails
       matrix:
         shell: [powershell, pwsh]   # Windows PowerShell 5.1 and PowerShell 7
     defaults:
       run:
         shell: ${{ matrix.shell }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Install Pester and PSScriptAnalyzer
         run: |

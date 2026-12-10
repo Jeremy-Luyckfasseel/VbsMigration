@@ -1,3 +1,7 @@
+# Pester shares variables between BeforeAll and It blocks, which PSScriptAnalyzer cannot see.
+[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseDeclaredVarsMoreThanAssignments', '', Justification = 'Variables are used in other Pester blocks')]
+param()
+
 BeforeAll {
     $repoRoot     = Split-Path -Path $PSScriptRoot -Parent
     $manifestPath = Join-Path -Path $repoRoot -ChildPath 'VbsMigration.psd1'
