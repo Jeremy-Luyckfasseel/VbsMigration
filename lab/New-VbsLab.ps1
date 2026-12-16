@@ -56,17 +56,17 @@ function Build-LabDisk {
     # Writes Windows from the ISO into a new bootable .vhdx and adds an answer file.
     param([string]$VhdPath, [string]$ComputerName, [string]$WimPath, [int]$ImageIndex, [string]$UnattendXml)
 
+    # A disk left over from a failed run is removed first (the VM itself does not exist yet)
+    if (Test-Path -Path $VhdPath) { Remove-Item -Path $VhdPath -Force }
     $null = New-VHD -Path $VhdPath -SizeBytes 60GB -Dynamic
     $disk = Mount-VHD -Path $VhdPath -Passthru | Get-Disk
     try {
         Initialize-Disk -Number $disk.Number -PartitionStyle GPT
 
-        # Boot partition: formatted as FAT32, then marked as EFI system partition
-        # (Windows refuses to format a partition that is already marked EFI)
-        $efi = New-Partition -DiskNumber $disk.Number -Size 260MB
+        # Boot partition (FAT32). It stays a normal data partition while bcdboot writes to it,
+        # because Windows hides the drive letter of a partition that is marked as EFI.
+        $efi = New-Partition -DiskNumber $disk.Number -Size 260MB -AssignDriveLetter
         $null = Format-Volume -Partition $efi -FileSystem FAT32 -Confirm:$false
-        Set-Partition -DiskNumber $disk.Number -PartitionNumber $efi.PartitionNumber -GptType '{c12a7328-f81f-11d2-ba4b-00a0c93ec93b}'
-        Add-PartitionAccessPath -DiskNumber $disk.Number -PartitionNumber $efi.PartitionNumber -AssignDriveLetter
         # Microsoft Reserved partition, required on GPT disks
         $null = New-Partition -DiskNumber $disk.Number -Size 16MB -GptType '{e3c9e316-0b5c-4db8-817d-f92df00215ae}'
         # Windows partition: the rest of the disk
@@ -74,8 +74,12 @@ function Build-LabDisk {
         $null = Format-Volume -Partition $win -FileSystem NTFS -Confirm:$false
 
         # Read the drive letters again: they are only final after formatting
-        $winDrive = "$((Get-Partition -DiskNumber $disk.Number -PartitionNumber $win.PartitionNumber).DriveLetter):"
-        $efiDrive = "$((Get-Partition -DiskNumber $disk.Number -PartitionNumber $efi.PartitionNumber).DriveLetter):"
+        $winLetter = (Get-Partition -DiskNumber $disk.Number -PartitionNumber $win.PartitionNumber).DriveLetter
+        $efiLetter = (Get-Partition -DiskNumber $disk.Number -PartitionNumber $efi.PartitionNumber).DriveLetter
+        if (-not $winLetter -or -not $efiLetter) { throw "No drive letter for the partitions of $ComputerName." }
+        $winDrive = "${winLetter}:"
+        $efiDrive = "${efiLetter}:"
+
         Write-Output "    Applying Windows image to $ComputerName (takes a few minutes)"
         $null = Expand-WindowsImage -ImagePath $WimPath -Index $ImageIndex -ApplyPath "$winDrive\"
 
@@ -83,7 +87,10 @@ function Build-LabDisk {
         # deployment docs do), so it matches that Windows version and not the host's.
         # It is an .exe, so check its exit code and keep its message.
         $bcdOutput = & "$winDrive\Windows\System32\bcdboot.exe" "$winDrive\Windows" /s $efiDrive /f UEFI 2>&1
-        if ($LASTEXITCODE -ne 0) { throw "bcdboot failed for ${ComputerName}: $bcdOutput" }
+        if ($LASTEXITCODE -ne 0) { throw "bcdboot failed for $ComputerName (exit code $LASTEXITCODE): $bcdOutput" }
+
+        # Now mark the boot partition as EFI system partition, so the VM firmware boots from it
+        Set-Partition -DiskNumber $disk.Number -PartitionNumber $efi.PartitionNumber -GptType '{c12a7328-f81f-11d2-ba4b-00a0c93ec93b}'
 
         $panther = New-Item -ItemType Directory -Path "$winDrive\Windows\Panther" -Force
         Set-Content -Path (Join-Path $panther.FullName 'unattend.xml') -Value $UnattendXml -Encoding UTF8
