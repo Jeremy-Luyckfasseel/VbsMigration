@@ -83,10 +83,10 @@ function Build-LabDisk {
         Write-Output "    Applying Windows image to $ComputerName (takes a few minutes)"
         $null = Expand-WindowsImage -ImagePath $WimPath -Index $ImageIndex -ApplyPath "$winDrive\"
 
-        # bcdboot writes the boot files. Use the bcdboot inside the new image (as Microsoft's
-        # deployment docs do), so it matches that Windows version and not the host's.
+        # bcdboot writes the boot files. The host's bcdboot is used: it is newer than the image,
+        # which Microsoft supports. /v makes it print why it fails.
         # It is an .exe, so check its exit code and keep its message.
-        $bcdOutput = & "$winDrive\Windows\System32\bcdboot.exe" "$winDrive\Windows" /s $efiDrive /f UEFI 2>&1
+        $bcdOutput = & bcdboot.exe "$winDrive\Windows" /s $efiDrive /f UEFI /v 2>&1
         if ($LASTEXITCODE -ne 0) { throw "bcdboot failed for $ComputerName (exit code $LASTEXITCODE): $bcdOutput" }
 
         # Now mark the boot partition as EFI system partition, so the VM firmware boots from it
