@@ -63,7 +63,7 @@ function Build-LabDisk {
     try {
         Initialize-Disk -Number $disk.Number -PartitionStyle GPT
 
-        # Boot partition (FAT32). It stays a normal data partition while bcdboot writes to it,
+        # Boot partition (FAT32). It stays a normal data partition while we write the boot files,
         # because Windows hides the drive letter of a partition that is marked as EFI.
         $efi = New-Partition -DiskNumber $disk.Number -Size 260MB -AssignDriveLetter
         $null = Format-Volume -Partition $efi -FileSystem FAT32 -Confirm:$false
@@ -83,11 +83,38 @@ function Build-LabDisk {
         Write-Output "    Applying Windows image to $ComputerName (takes a few minutes)"
         $null = Expand-WindowsImage -ImagePath $WimPath -Index $ImageIndex -ApplyPath "$winDrive\"
 
-        # bcdboot writes the boot files. The host's bcdboot is used: it is newer than the image,
-        # which Microsoft supports. /v makes it print why it fails.
-        # It is an .exe, so check its exit code and keep its message.
-        $bcdOutput = & bcdboot.exe "$winDrive\Windows" /s $efiDrive /f UEFI /v 2>&1
-        if ($LASTEXITCODE -ne 0) { throw "bcdboot failed for $ComputerName (exit code $LASTEXITCODE): $bcdOutput" }
+        # Make the disk bootable. bcdboot.exe can't be used here: on recent Windows builds it
+        # loads the new boot store under the same registry name as the host's own store and fails.
+        # So we do what bcdboot does, in two steps:
+        # 1. copy the UEFI boot manager files from the image to the boot partition
+        $bootDir = "$efiDrive\EFI\Microsoft\Boot"
+        $null = New-Item -ItemType Directory -Path $bootDir, "$efiDrive\EFI\Boot" -Force
+        Copy-Item -Path "$winDrive\Windows\Boot\EFI\*" -Destination $bootDir -Recurse -Force
+        Copy-Item -Path "$winDrive\Windows\Boot\Fonts" -Destination $bootDir -Recurse -Force
+        Copy-Item -Path "$bootDir\bootmgfw.efi" -Destination "$efiDrive\EFI\Boot\bootx64.efi" -Force
+
+        # 2. create the boot configuration (BCD) with bcdedit: a boot manager that starts one Windows
+        $bcd    = "$bootDir\BCD"
+        $loader = '{b6aa0bd8-d240-4999-af24-110ca7df1ca3}'   # fixed id for the Windows entry
+        # The comma in front of each line keeps every command as its own array
+        $commands = @(
+            ,@('/createstore', $bcd)
+            ,@('/store', $bcd, '/create', '{bootmgr}', '/d', 'Windows Boot Manager')
+            ,@('/store', $bcd, '/set', '{bootmgr}', 'device', "partition=$efiDrive")
+            ,@('/store', $bcd, '/set', '{bootmgr}', 'path', '\EFI\Microsoft\Boot\bootmgfw.efi')
+            ,@('/store', $bcd, '/set', '{bootmgr}', 'timeout', '0')
+            ,@('/store', $bcd, '/create', $loader, '/d', 'Windows Server', '/application', 'osloader')
+            ,@('/store', $bcd, '/set', $loader, 'device', "partition=$winDrive")
+            ,@('/store', $bcd, '/set', $loader, 'osdevice', "partition=$winDrive")
+            ,@('/store', $bcd, '/set', $loader, 'path', '\Windows\system32\winload.efi')
+            ,@('/store', $bcd, '/set', $loader, 'systemroot', '\Windows')
+            ,@('/store', $bcd, '/set', '{bootmgr}', 'default', $loader)
+            ,@('/store', $bcd, '/set', '{bootmgr}', 'displayorder', $loader)
+        )
+        foreach ($arguments in $commands) {
+            $output = & bcdedit.exe $arguments 2>&1
+            if ($LASTEXITCODE -ne 0) { throw "bcdedit $($arguments -join ' ') failed for ${ComputerName}: $output" }
+        }
 
         # Now mark the boot partition as EFI system partition, so the VM firmware boots from it
         Set-Partition -DiskNumber $disk.Number -PartitionNumber $efi.PartitionNumber -GptType '{c12a7328-f81f-11d2-ba4b-00a0c93ec93b}'
