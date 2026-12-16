@@ -79,8 +79,10 @@ function Build-LabDisk {
         Write-Output "    Applying Windows image to $ComputerName (takes a few minutes)"
         $null = Expand-WindowsImage -ImagePath $WimPath -Index $ImageIndex -ApplyPath "$winDrive\"
 
-        # bcdboot writes the boot files. It is an .exe, so check its exit code and keep its message.
-        $bcdOutput = & bcdboot.exe "$winDrive\Windows" /s $efiDrive /f UEFI 2>&1
+        # bcdboot writes the boot files. Use the bcdboot inside the new image (as Microsoft's
+        # deployment docs do), so it matches that Windows version and not the host's.
+        # It is an .exe, so check its exit code and keep its message.
+        $bcdOutput = & "$winDrive\Windows\System32\bcdboot.exe" "$winDrive\Windows" /s $efiDrive /f UEFI 2>&1
         if ($LASTEXITCODE -ne 0) { throw "bcdboot failed for ${ComputerName}: $bcdOutput" }
 
         $panther = New-Item -ItemType Directory -Path "$winDrive\Windows\Panther" -Force
