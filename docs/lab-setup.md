@@ -8,111 +8,61 @@ The lab has two Hyper-V VMs on a private network with internet access through NA
 | SRV01 | Member server (scheduled tasks, script folders, shares) | 192.168.50.20 |
 | Host | Hyper-V laptop, NAT gateway | 192.168.50.1 |
 
-Both VMs use dynamic memory (1-4 GB), so the lab fits on a 16 GB laptop. Expect about 3-4 hours, mostly waiting for installs.
+`lab/New-VbsLab.ps1` builds everything with one command. Both VMs use dynamic memory (1-4 GB), so the lab fits on a 16 GB laptop.
 
-## 1. Prerequisites (host)
+## 1. Prerequisites (once)
 
-- Hyper-V enabled: `Enable-WindowsOptionalFeature -Online -FeatureName Microsoft-Hyper-V -All` (admin, then reboot).
-- The Windows Server 2025 evaluation ISO from the Microsoft Evaluation Center (180 days, free).
-- About 80 GB free disk space.
+1. Enable Hyper-V in an elevated PowerShell, then restart:
+   ```powershell
+   Enable-WindowsOptionalFeature -Online -FeatureName Microsoft-Hyper-V -All
+   ```
+2. Download the **Windows Server 2025** evaluation ISO (free, 180 days) from the Microsoft Evaluation Center.
+3. About 40 GB free disk space.
 
-## 2. Network switch with NAT (host, admin PowerShell)
+## 2. Build the lab (about 30-45 minutes)
+
+In an elevated PowerShell on the laptop, from the repository folder:
 
 ```powershell
-New-VMSwitch -Name 'VbsLab' -SwitchType Internal
-New-NetIPAddress -IPAddress 192.168.50.1 -PrefixLength 24 -InterfaceAlias 'vEthernet (VbsLab)'
-New-NetNat -Name 'VbsLabNat' -InternalIPInterfaceAddressPrefix '192.168.50.0/24'
+Set-Location .\lab
+.\New-VbsLab.ps1 -IsoPath 'C:\path\to\WindowsServer2025.iso' -AdminPassword (Read-Host -AsSecureString 'Lab password')
 ```
 
-## 3. Create the VMs (host, admin PowerShell)
+The password is used for `Administrator`/`LAB\Administrator` and the test user `labuser1`. Use at least 8 characters with upper case, lower case and a digit.
+
+The script:
+1. creates the internal switch `VbsLab` with NAT;
+2. writes Windows Server from the ISO into a virtual disk per VM, with an answer file (`lab/unattend-template.xml`) so setup asks no questions;
+3. promotes DC01 to domain controller of `lab.local` and joins SRV01 to the domain, through PowerShell Direct;
+4. runs `lab/Initialize-VbsLab.ps1` on DC01, which places the sample VBScripts listed in `lab/expected-findings.csv`;
+5. takes a checkpoint `Seeded lab` of both VMs.
+
+## 3. Verify (on DC01, as LAB\Administrator)
 
 ```powershell
-$iso = 'C:\ISO\WindowsServer2025_eval.iso'   # adjust to your download
-New-Item -ItemType Directory -Path 'C:\HyperV' -Force | Out-Null
-
-foreach ($name in 'DC01', 'SRV01') {
-    New-VM -Name $name -Generation 2 -MemoryStartupBytes 2GB -SwitchName 'VbsLab' `
-        -NewVHDPath "C:\HyperV\$name.vhdx" -NewVHDSizeBytes 60GB
-    Set-VMMemory -VMName $name -DynamicMemoryEnabled $true -MinimumBytes 1GB -MaximumBytes 4GB
-    Set-VMProcessor -VMName $name -Count 2
-    Add-VMDvdDrive -VMName $name -Path $iso
-    Set-VMFirmware -VMName $name -FirstBootDevice (Get-VMDvdDrive -VMName $name)
-}
-Start-VM -Name 'DC01', 'SRV01'
-```
-
-Connect to each VM in Hyper-V Manager, press a key to boot from the DVD and install **Windows Server 2025 Standard Evaluation (Desktop Experience)**. Set an Administrator password.
-
-## 4. DC01: domain controller (inside DC01, admin PowerShell)
-
-```powershell
-Get-NetAdapter                                   # note the adapter name, usually 'Ethernet'
-New-NetIPAddress -InterfaceAlias 'Ethernet' -IPAddress 192.168.50.10 -PrefixLength 24 -DefaultGateway 192.168.50.1
-Set-DnsClientServerAddress -InterfaceAlias 'Ethernet' -ServerAddresses 127.0.0.1
-Rename-Computer -NewName 'DC01' -Restart
-```
-
-After the restart:
-
-```powershell
-Install-WindowsFeature -Name AD-Domain-Services, GPMC -IncludeManagementTools
-Install-ADDSForest -DomainName 'lab.local' -DomainNetbiosName 'LAB' -InstallDns -Force
-# asks for a DSRM (recovery) password, then restarts
-```
-
-After the restart, log on as `LAB\Administrator` and let DNS forward internet names:
-
-```powershell
-Add-DnsServerForwarder -IPAddress 1.1.1.1, 8.8.8.8
-```
-
-## 5. SRV01: member server (inside SRV01, admin PowerShell)
-
-```powershell
-New-NetIPAddress -InterfaceAlias 'Ethernet' -IPAddress 192.168.50.20 -PrefixLength 24 -DefaultGateway 192.168.50.1
-Set-DnsClientServerAddress -InterfaceAlias 'Ethernet' -ServerAddresses 192.168.50.10
-Add-Computer -DomainName 'lab.local' -NewName 'SRV01' -Credential 'LAB\Administrator' -Restart
-```
-
-Check from DC01 that remoting works: `Invoke-Command -ComputerName SRV01 { hostname }`.
-
-## 6. Checkpoint (host)
-
-```powershell
-Checkpoint-VM -Name 'DC01', 'SRV01' -SnapshotName 'Clean domain'
-```
-
-You can always go back to this state with `Restore-VMCheckpoint`.
-
-## 7. Place the sample VBScripts (inside DC01, as LAB\Administrator)
-
-```powershell
-$zip = "$env:TEMP\VbsMigration.zip"
-Invoke-WebRequest -Uri 'https://github.com/Jeremy-Luyckfasseel/VbsMigration/archive/refs/heads/main.zip' -OutFile $zip
-Expand-Archive -Path $zip -DestinationPath 'C:\' -Force
-Get-ChildItem -Path 'C:\VbsMigration-main' -Recurse | Unblock-File
-
-Set-Location 'C:\VbsMigration-main\lab'
-.\Initialize-VbsLab.ps1 -UserPassword (Read-Host -AsSecureString 'Password for labuser1')
-```
-
-The script prints the list from `lab/expected-findings.csv`: everything the tool must find later.
-
-## 8. Verify
-
-```powershell
-# GPO logon script
 Get-GPOReport -Name 'Legacy Drive Mappings' -ReportType Xml | Select-String 'MapDrives.vbs'
-# NETLOGON logon script on the user
 Get-ADUser -Identity 'labuser1' -Properties ScriptPath | Select-Object Name, ScriptPath
-# Scheduled task and script folder on SRV01
 Invoke-Command -ComputerName SRV01 {
-    Get-ScheduledTask -TaskPath '\Lab\' | Select-Object TaskName, @{ n = 'Action'; e = { $_.Actions.Arguments } }
+    Get-ScheduledTask -TaskPath '\Lab\' | Select-Object TaskName
     Get-ChildItem -Path 'C:\Scripts\Legacy'
 }
 ```
 
-Optional end-to-end check: log on to SRV01 as `LAB\labuser1`. Drives H:, S: and P: should be mapped.
-If `cscript.exe` reports that VBScript is not available, enable it: `Add-WindowsCapability -Online -Name 'VBSCRIPT~~~~'`.
+Optional: log on to SRV01 as `LAB\labuser1`. Drives H:, S: and P: should be mapped.
 
-Finally take a second checkpoint on the host: `Checkpoint-VM -Name 'DC01', 'SRV01' -SnapshotName 'Seeded lab'`.
+## Reset or remove
+
+- Back to the seeded state: `Restore-VMCheckpoint -VMName DC01, SRV01 -Name 'Seeded lab' -Confirm:$false`
+- Remove the lab completely:
+  ```powershell
+  Stop-VM -Name DC01, SRV01 -TurnOff -Force
+  Remove-VM -Name DC01, SRV01 -Force
+  Remove-Item -Path 'C:\VbsLab' -Recurse -Force
+  Remove-NetNat -Name 'VbsLabNat' -Confirm:$false
+  Remove-VMSwitch -Name 'VbsLab' -Force
+  ```
+
+## Troubleshooting
+
+- If `Initialize-VbsLab.ps1` fails on the SRV01 part, log on to DC01 in Hyper-V Manager and run it there: `C:\VbsLab\Initialize-VbsLab.ps1`.
+- If `cscript.exe` reports that VBScript is not available: `Add-WindowsCapability -Online -Name 'VBSCRIPT~~~~'`.

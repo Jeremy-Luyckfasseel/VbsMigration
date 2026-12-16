@@ -34,7 +34,7 @@ Copy `Config/VbsMigration.config.example.psd1` to `Config/VbsMigration.config.ps
 | `Private/` | Internal helper functions |
 | `Config/` | Example configuration file |
 | `Tests/` | Pester tests, run by GitHub Actions on every push |
-| `lab/` | Sample VBScripts for the test lab and the script that places them |
+| `lab/` | Test lab: build script, answer file, sample VBScripts and the script that places them |
 | `docs/` | Documentation, such as the lab setup guide |
 
 ## Test lab
@@ -61,3 +61,6 @@ Invoke-ScriptAnalyzer -Path . -Recurse
 9. Microsoft Learn, *Set up a NAT network for Hyper-V*. https://learn.microsoft.com/en-us/virtualization/hyper-v-on-windows/user-guide/setup-nat-network
 10. Microsoft Learn, *Register-ScheduledTask*. https://learn.microsoft.com/en-us/powershell/module/scheduledtasks/register-scheduledtask
 11. Course example module *SCVMMObjectManagement* (G. Coulommier, EhB) for the module structure.
+12. Microsoft Learn, *PowerShell Direct: manage Windows virtual machines*. https://learn.microsoft.com/en-us/virtualization/hyper-v-on-windows/user-guide/powershell-direct
+13. Microsoft Learn, *Answer files (unattend.xml)*. https://learn.microsoft.com/en-us/windows-hardware/manufacture/desktop/update-windows-settings-and-scripts-create-your-own-answer-file-sxs
+14. Microsoft Learn, *Capture and apply Windows using a single WIM file (Expand-WindowsImage, bcdboot)*. https://learn.microsoft.com/en-us/windows-hardware/manufacture/desktop/capture-and-apply-windows-using-a-single-wim
