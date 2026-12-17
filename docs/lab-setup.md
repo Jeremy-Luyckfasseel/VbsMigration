@@ -37,6 +37,8 @@ The script:
 4. runs `lab/Initialize-VbsLab.ps1` on DC01, which places the sample VBScripts listed in `lab/expected-findings.csv`;
 5. takes a checkpoint `Seeded lab` of both VMs.
 
+While Windows is still installing, the console shows retry messages such as "The credential is invalid" or "The remote session might have ended". That is normal: the script keeps trying until the VM is ready.
+
 ## 3. Verify (on DC01, as LAB\Administrator)
 
 ```powershell

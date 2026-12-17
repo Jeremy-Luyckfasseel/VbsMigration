@@ -170,6 +170,7 @@ foreach ($name in $vmNames) {
     $null = New-VM -Name $name -Generation 2 -MemoryStartupBytes 2GB -VHDPath $vhd -SwitchName $switchName
     Set-VMMemory -VMName $name -DynamicMemoryEnabled $true -MinimumBytes 1GB -MaximumBytes 4GB
     Set-VMProcessor -VMName $name -Count 2
+    Set-VM -Name $name -AutomaticCheckpointsEnabled $false            # only our own checkpoint
     $dvd = Add-VMDvdDrive -VMName $name -Path $IsoPath -Passthru      # Windows Server installation
     Add-VMDvdDrive -VMName $name -Path $answerIso                     # autounattend.xml
     Set-VMFirmware -VMName $name -FirstBootDevice $dvd

@@ -63,4 +63,6 @@ Invoke-ScriptAnalyzer -Path . -Recurse
 11. Course example module *SCVMMObjectManagement* (G. Coulommier, EhB) for the module structure.
 12. Microsoft Learn, *PowerShell Direct: manage Windows virtual machines*. https://learn.microsoft.com/en-us/virtualization/hyper-v-on-windows/user-guide/powershell-direct
 13. Microsoft Learn, *Answer files (unattend.xml)*. https://learn.microsoft.com/en-us/windows-hardware/manufacture/desktop/update-windows-settings-and-scripts-create-your-own-answer-file-sxs
-14. Microsoft Learn, *Capture and apply Windows using a single WIM file (Expand-WindowsImage, bcdboot)*. https://learn.microsoft.com/en-us/windows-hardware/manufacture/desktop/capture-and-apply-windows-using-a-single-wim
+14. Microsoft Learn, *Windows Setup automation overview (answer file search order)*. https://learn.microsoft.com/en-us/windows-hardware/manufacture/desktop/windows-setup-automation-overview
+15. Microsoft Learn, *IMAPI2 file system image (MsftFileSystemImage)*. https://learn.microsoft.com/en-us/windows/win32/api/imapi2fs/nn-imapi2fs-ifilesystemimage
+16. Microsoft Learn, *Msvm_Keyboard class (TypeKey)*. https://learn.microsoft.com/en-us/windows/win32/hyperv_v2/msvm-keyboard
