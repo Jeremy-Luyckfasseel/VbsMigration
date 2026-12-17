@@ -72,7 +72,7 @@ public static class IsoFileWriter {
 '@
 }
 
-function Build-AnswerIso {
+function Export-AnswerIso {
     # Creates a small ISO with autounattend.xml in its root. Windows Setup looks for that file
     # on every CD/DVD drive and then installs without asking anything.
     param([string]$Path, [string]$UnattendXml)
@@ -161,7 +161,7 @@ foreach ($name in $vmNames) {
     $vhd       = Join-Path $LabPath "$name.vhdx"
     $answerIso = Join-Path $LabPath "$name-answer.iso"
     $xml = $template.Replace('{{ComputerName}}', $name).Replace('{{AdminPassword}}', $plainPassword).Replace('{{ImageName}}', $image.ImageName)
-    Build-AnswerIso -Path $answerIso -UnattendXml $xml
+    Export-AnswerIso -Path $answerIso -UnattendXml $xml
 
     # Leftovers of a failed run (the VM itself doesn't exist, checked in step 0)
     if (Test-Path -Path $vhd) { Remove-Item -Path $vhd -Force }
