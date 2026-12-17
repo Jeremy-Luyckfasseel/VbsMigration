@@ -7,8 +7,8 @@
 .DESCRIPTION
     Run on the Hyper-V host (your laptop) in an elevated PowerShell. Takes about 30-45 minutes.
       1. Creates a private network 192.168.50.0/24 with NAT for internet access.
-      2. Creates DC01 and SRV01: writes Windows Server straight from the ISO into a virtual disk,
-         with an answer file so Windows installs without questions.
+      2. Creates DC01 and SRV01. Each VM boots from the Windows Server ISO, with a second small ISO
+         holding an answer file (autounattend.xml), so Windows Setup installs without questions.
       3. Configures the VMs through PowerShell Direct (no network or login needed):
          DC01 becomes domain controller of lab.local, SRV01 joins the domain.
       4. Runs Initialize-VbsLab.ps1 on DC01 to place the sample VBScripts.
@@ -52,105 +52,56 @@ $vmNames    = 'DC01', 'SRV01'
 $localCred  = [pscredential]::new('Administrator', $AdminPassword)
 $domainCred = [pscredential]::new('LAB\Administrator', $AdminPassword)
 
-function Invoke-Native {
-    # Runs a command-line tool (.exe) and throws when its exit code isn't 0.
-    # In Windows PowerShell 5.1, any text on stderr becomes an error when $ErrorActionPreference
-    # is 'Stop', so we judge the tool only by its exit code here.
-    param([string]$FilePath, [string[]]$ArgumentList)
-
-    $ErrorActionPreference = 'Continue'
-    $output = & $FilePath $ArgumentList 2>&1
-    if ($LASTEXITCODE -ne 0) { throw "$FilePath $($ArgumentList -join ' ') failed (exit code $LASTEXITCODE): $output" }
+# Small C# helper: IMAPI2 (below) returns the ISO as a COM stream; this copies it into a file.
+if (-not ('IsoFileWriter' -as [type])) {
+    Add-Type -TypeDefinition @'
+using System.IO;
+using System.Runtime.InteropServices.ComTypes;
+public static class IsoFileWriter {
+    public static void Write(string path, object comStream, int blockSize, int totalBlocks) {
+        IStream stream = (IStream)comStream;
+        byte[] buffer = new byte[blockSize];
+        using (FileStream file = File.Create(path)) {
+            for (int i = 0; i < totalBlocks; i++) {
+                stream.Read(buffer, blockSize, System.IntPtr.Zero);
+                file.Write(buffer, 0, blockSize);
+            }
+        }
+    }
+}
+'@
 }
 
-function Build-LabDisk {
-    # Writes Windows from the ISO into a new bootable .vhdx and adds an answer file.
-    param([string]$VhdPath, [string]$ComputerName, [string]$WimPath, [int]$ImageIndex, [string]$UnattendXml)
+function Build-AnswerIso {
+    # Creates a small ISO with autounattend.xml in its root. Windows Setup looks for that file
+    # on every CD/DVD drive and then installs without asking anything.
+    param([string]$Path, [string]$UnattendXml)
 
-    # A disk left over from a failed run is removed first (the VM itself does not exist yet)
-    if (Test-Path -Path $VhdPath) { Remove-Item -Path $VhdPath -Force }
-    $null = New-VHD -Path $VhdPath -SizeBytes 60GB -Dynamic
-    $disk = Mount-VHD -Path $VhdPath -Passthru | Get-Disk
-    try {
-        Initialize-Disk -Number $disk.Number -PartitionStyle GPT
+    $folder = Join-Path -Path $env:TEMP -ChildPath ([IO.Path]::GetFileNameWithoutExtension($Path))
+    $null = New-Item -ItemType Directory -Path $folder -Force
+    Set-Content -Path (Join-Path $folder 'autounattend.xml') -Value $UnattendXml -Encoding UTF8
 
-        # Boot partition (FAT32). It stays a normal data partition while we write the boot files,
-        # because Windows hides the drive letter of a partition that is marked as EFI.
-        $efi = New-Partition -DiskNumber $disk.Number -Size 260MB -AssignDriveLetter
-        $null = Format-Volume -Partition $efi -FileSystem FAT32 -Confirm:$false
-        # Microsoft Reserved partition, required on GPT disks
-        $null = New-Partition -DiskNumber $disk.Number -Size 16MB -GptType '{e3c9e316-0b5c-4db8-817d-f92df00215ae}'
-        # Windows partition: the rest of the disk
-        $win = New-Partition -DiskNumber $disk.Number -UseMaximumSize -AssignDriveLetter
-        $null = Format-Volume -Partition $win -FileSystem NTFS -Confirm:$false
+    # IMAPI2 is the CD/DVD writing component built into Windows; it can also produce an ISO file.
+    $fileSystem = New-Object -ComObject 'IMAPI2FS.MsftFileSystemImage'
+    $fileSystem.FileSystemsToCreate = 3          # 1 = ISO 9660 + 2 = Joliet (long file names)
+    $fileSystem.VolumeName = 'ANSWER'
+    $fileSystem.Root.AddTree($folder, $false)
+    $result = $fileSystem.CreateResultImage()
+    [IsoFileWriter]::Write($Path, $result.ImageStream, $result.BlockSize, $result.TotalBlocks)
 
-        # Read the drive letters again: they are only final after formatting
-        $winLetter = (Get-Partition -DiskNumber $disk.Number -PartitionNumber $win.PartitionNumber).DriveLetter
-        $efiLetter = (Get-Partition -DiskNumber $disk.Number -PartitionNumber $efi.PartitionNumber).DriveLetter
-        if (-not $winLetter -or -not $efiLetter) { throw "No drive letter for the partitions of $ComputerName." }
-        $winDrive = "${winLetter}:"
-        $efiDrive = "${efiLetter}:"
+    Remove-Item -Path $folder -Recurse -Force
+}
 
-        Write-Output "    Applying Windows image to $ComputerName (takes a few minutes)"
-        $null = Expand-WindowsImage -ImagePath $WimPath -Index $ImageIndex -ApplyPath "$winDrive\"
+function Send-BootKeyPress {
+    # A Generation 2 VM shows "Press any key to boot from CD or DVD..." for a few seconds.
+    # Hyper-V can type on the VM's virtual keyboard (WMI class Msvm_Keyboard), so we press space.
+    param([string]$VmName, [int]$Seconds = 15)
 
-        # Make the disk bootable. bcdboot.exe can't be used here: on recent Windows builds it
-        # loads the new boot store under the same registry name as the host's own store and fails.
-        # So we do what bcdboot does, in two steps:
-        # 1. copy the UEFI boot manager files from the image to the boot partition
-        $bootDir = "$efiDrive\EFI\Microsoft\Boot"
-        $null = New-Item -ItemType Directory -Path $bootDir, "$efiDrive\EFI\Boot" -Force
-        Copy-Item -Path "$winDrive\Windows\Boot\EFI\*" -Destination $bootDir -Recurse -Force
-        Copy-Item -Path "$winDrive\Windows\Boot\Fonts" -Destination $bootDir -Recurse -Force
-        Copy-Item -Path "$bootDir\bootmgfw.efi" -Destination "$efiDrive\EFI\Boot\bootx64.efi" -Force
-
-        # 2. create the boot configuration (BCD) with bcdedit: a boot manager that starts one Windows.
-        #    'partition=X:' can't be used: X: is a mounted .vhdx on the host, so bcdedit would store
-        #    "C:\VbsLab\DC01.vhdx", which doesn't exist inside the VM. Instead:
-        #    'boot' = the disk the boot manager was started from, 'locate=' = search the partition with that path.
-        $bcd    = "$bootDir\BCD"
-        $loader = '{b6aa0bd8-d240-4999-af24-110ca7df1ca3}'   # fixed id for the Windows entry
-        # The comma in front of each line keeps every command as its own array
-        $commands = @(
-            ,@('/createstore', $bcd)
-            ,@('/store', $bcd, '/create', '{bootmgr}', '/d', 'Windows Boot Manager')
-            ,@('/store', $bcd, '/set', '{bootmgr}', 'device', 'boot')
-            ,@('/store', $bcd, '/set', '{bootmgr}', 'path', '\EFI\Microsoft\Boot\bootmgfw.efi')
-            ,@('/store', $bcd, '/set', '{bootmgr}', 'timeout', '0')
-            ,@('/store', $bcd, '/create', $loader, '/d', 'Windows Server', '/application', 'osloader')
-            ,@('/store', $bcd, '/set', $loader, 'device', 'locate=\Windows\system32\winload.efi')
-            ,@('/store', $bcd, '/set', $loader, 'osdevice', 'locate=\Windows')
-            ,@('/store', $bcd, '/set', $loader, 'path', '\Windows\system32\winload.efi')
-            ,@('/store', $bcd, '/set', $loader, 'systemroot', '\Windows')
-            ,@('/store', $bcd, '/set', '{bootmgr}', 'default', $loader)
-            ,@('/store', $bcd, '/set', '{bootmgr}', 'displayorder', $loader)
-        )
-        foreach ($arguments in $commands) { Invoke-Native -FilePath 'bcdedit.exe' -ArgumentList $arguments }
-
-        # 3. mark the store as the "system store". Windows Setup only updates a system store, and
-        #    'bcdedit /createstore' doesn't set this flag (bcdboot normally does). A BCD file is a
-        #    registry hive, so we load it under our own name, set the two flags and unload it.
-        #    The registry can't load a hive from FAT32, so we work on a copy on the host's temp folder.
-        $tempBcd = Join-Path $env:TEMP "VbsLabBcd-$ComputerName"
-        Copy-Item -Path $bcd -Destination $tempBcd -Force
-        $commands = @(
-            ,@('load', 'HKLM\VbsLabBcd', $tempBcd)
-            ,@('add', 'HKLM\VbsLabBcd\Description', '/v', 'System', '/t', 'REG_DWORD', '/d', '1', '/f')
-            ,@('add', 'HKLM\VbsLabBcd\Description', '/v', 'TreatAsSystem', '/t', 'REG_DWORD', '/d', '1', '/f')
-            ,@('unload', 'HKLM\VbsLabBcd')
-        )
-        foreach ($arguments in $commands) { Invoke-Native -FilePath 'reg.exe' -ArgumentList $arguments }
-        Copy-Item -Path $tempBcd -Destination $bcd -Force
-        Remove-Item -Path "$tempBcd*" -Force    # the copy and the .LOG files the registry made
-
-        # Now mark the boot partition as EFI system partition, so the VM firmware boots from it
-        Set-Partition -DiskNumber $disk.Number -PartitionNumber $efi.PartitionNumber -GptType '{c12a7328-f81f-11d2-ba4b-00a0c93ec93b}'
-
-        $panther = New-Item -ItemType Directory -Path "$winDrive\Windows\Panther" -Force
-        Set-Content -Path (Join-Path $panther.FullName 'unattend.xml') -Value $UnattendXml -Encoding UTF8
-    }
-    finally {
-        Dismount-VHD -Path $VhdPath
+    $vm = Get-CimInstance -Namespace 'root\virtualization\v2' -ClassName 'Msvm_ComputerSystem' -Filter "ElementName='$VmName'"
+    $keyboard = Get-CimAssociatedInstance -InputObject $vm -ResultClassName 'Msvm_Keyboard'
+    for ($i = 0; $i -lt $Seconds; $i++) {
+        $null = Invoke-CimMethod -InputObject $keyboard -MethodName 'TypeKey' -Arguments @{ keyCode = 0x20 }
+        Start-Sleep -Seconds 1
     }
 }
 
@@ -189,35 +140,47 @@ if (-not (Get-NetNat -Name "${switchName}Nat" -ErrorAction SilentlyContinue)) {
 }
 
 # --- 2. Virtual machines -------------------------------------------------------
-Write-Output '[2/5] Virtual machines'
+Write-Output '[2/5] Virtual machines: Windows Setup runs inside each VM (15-25 minutes)'
 $null = New-Item -ItemType Directory -Path $LabPath -Force
+
+# Read the exact edition name from the ISO; the answer file selects the edition by this name.
 $iso = Mount-DiskImage -ImagePath $IsoPath -PassThru
 try {
     $wim = "$(($iso | Get-Volume).DriveLetter):\sources\install.wim"
     $image = Get-WindowsImage -ImagePath $wim | Where-Object ImageName -Like '*Standard*Desktop*' | Select-Object -First 1
     if (-not $image) { throw 'No "Standard (Desktop Experience)" edition found in this ISO.' }
-
-    $plainPassword = [System.Security.SecurityElement]::Escape([System.Net.NetworkCredential]::new('', $AdminPassword).Password)
-    $template = Get-Content -Path (Join-Path $PSScriptRoot 'unattend-template.xml') -Raw
-
-    foreach ($name in $vmNames) {
-        $vhd = Join-Path $LabPath "$name.vhdx"
-        $xml = $template.Replace('{{ComputerName}}', $name).Replace('{{AdminPassword}}', $plainPassword)
-        Build-LabDisk -VhdPath $vhd -ComputerName $name -WimPath $wim -ImageIndex $image.ImageIndex -UnattendXml $xml
-
-        $null = New-VM -Name $name -Generation 2 -MemoryStartupBytes 2GB -VHDPath $vhd -SwitchName $switchName
-        Set-VMMemory -VMName $name -DynamicMemoryEnabled $true -MinimumBytes 1GB -MaximumBytes 4GB
-        Set-VMProcessor -VMName $name -Count 2
-        Start-VM -Name $name
-    }
 }
 finally {
     Dismount-DiskImage -ImagePath $IsoPath | Out-Null
 }
 
+$plainPassword = [System.Security.SecurityElement]::Escape([System.Net.NetworkCredential]::new('', $AdminPassword).Password)
+$template = Get-Content -Path (Join-Path $PSScriptRoot 'unattend-template.xml') -Raw
+
+foreach ($name in $vmNames) {
+    $vhd       = Join-Path $LabPath "$name.vhdx"
+    $answerIso = Join-Path $LabPath "$name-answer.iso"
+    $xml = $template.Replace('{{ComputerName}}', $name).Replace('{{AdminPassword}}', $plainPassword).Replace('{{ImageName}}', $image.ImageName)
+    Build-AnswerIso -Path $answerIso -UnattendXml $xml
+
+    # Leftovers of a failed run (the VM itself doesn't exist, checked in step 0)
+    if (Test-Path -Path $vhd) { Remove-Item -Path $vhd -Force }
+    $null = New-VHD -Path $vhd -SizeBytes 60GB -Dynamic
+
+    $null = New-VM -Name $name -Generation 2 -MemoryStartupBytes 2GB -VHDPath $vhd -SwitchName $switchName
+    Set-VMMemory -VMName $name -DynamicMemoryEnabled $true -MinimumBytes 1GB -MaximumBytes 4GB
+    Set-VMProcessor -VMName $name -Count 2
+    $dvd = Add-VMDvdDrive -VMName $name -Path $IsoPath -Passthru      # Windows Server installation
+    Add-VMDvdDrive -VMName $name -Path $answerIso                     # autounattend.xml
+    Set-VMFirmware -VMName $name -FirstBootDevice $dvd
+    Start-VM -Name $name
+    Send-BootKeyPress -VmName $name
+}
+
 # --- 3. DC01: domain controller ------------------------------------------------
 Write-Output '[3/5] DC01: installing Windows, then Active Directory'
-Wait-LabVm -VmName 'DC01' -Credential $localCred
+Wait-LabVm -VmName 'DC01' -Credential $localCred -TimeoutMinutes 60
+Get-VMDvdDrive -VMName 'DC01' | Set-VMDvdDrive -Path $null     # eject both ISOs: installation is done
 
 Invoke-Command -VMName 'DC01' -Credential $localCred -ScriptBlock {
     $adapter = Get-NetAdapter | Select-Object -First 1
@@ -236,7 +199,8 @@ Invoke-Command -VMName 'DC01' -Credential $domainCred -ScriptBlock {
 
 # --- 4. SRV01: member server ---------------------------------------------------
 Write-Output '[4/5] SRV01: joining the domain'
-Wait-LabVm -VmName 'SRV01' -Credential $localCred
+Wait-LabVm -VmName 'SRV01' -Credential $localCred -TimeoutMinutes 60
+Get-VMDvdDrive -VMName 'SRV01' | Set-VMDvdDrive -Path $null
 Invoke-Command -VMName 'SRV01' -Credential $localCred -ScriptBlock {
     $adapter = Get-NetAdapter | Select-Object -First 1
     $null = New-NetIPAddress -InterfaceIndex $adapter.ifIndex -IPAddress $using:srvIp -PrefixLength 24 -DefaultGateway $using:gatewayIp

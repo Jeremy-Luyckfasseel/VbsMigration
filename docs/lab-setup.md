@@ -32,7 +32,7 @@ The password is used for `Administrator`/`LAB\Administrator` and the test user `
 
 The script:
 1. creates the internal switch `VbsLab` with NAT;
-2. writes Windows Server from the ISO into a virtual disk per VM, with an answer file (`lab/unattend-template.xml`) so setup asks no questions;
+2. creates both VMs; each boots from the Windows Server ISO plus a small second ISO with an answer file (`lab/unattend-template.xml`), so Windows Setup installs without questions;
 3. promotes DC01 to domain controller of `lab.local` and joins SRV01 to the domain, through PowerShell Direct;
 4. runs `lab/Initialize-VbsLab.ps1` on DC01, which places the sample VBScripts listed in `lab/expected-findings.csv`;
 5. takes a checkpoint `Seeded lab` of both VMs.
