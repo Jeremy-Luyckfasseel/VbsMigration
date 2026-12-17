@@ -52,6 +52,17 @@ $vmNames    = 'DC01', 'SRV01'
 $localCred  = [pscredential]::new('Administrator', $AdminPassword)
 $domainCred = [pscredential]::new('LAB\Administrator', $AdminPassword)
 
+function Invoke-Native {
+    # Runs a command-line tool (.exe) and throws when its exit code isn't 0.
+    # In Windows PowerShell 5.1, any text on stderr becomes an error when $ErrorActionPreference
+    # is 'Stop', so we judge the tool only by its exit code here.
+    param([string]$FilePath, [string[]]$ArgumentList)
+
+    $ErrorActionPreference = 'Continue'
+    $output = & $FilePath $ArgumentList 2>&1
+    if ($LASTEXITCODE -ne 0) { throw "$FilePath $($ArgumentList -join ' ') failed (exit code $LASTEXITCODE): $output" }
+}
+
 function Build-LabDisk {
     # Writes Windows from the ISO into a new bootable .vhdx and adds an answer file.
     param([string]$VhdPath, [string]$ComputerName, [string]$WimPath, [int]$ImageIndex, [string]$UnattendXml)
@@ -114,24 +125,23 @@ function Build-LabDisk {
             ,@('/store', $bcd, '/set', '{bootmgr}', 'default', $loader)
             ,@('/store', $bcd, '/set', '{bootmgr}', 'displayorder', $loader)
         )
-        foreach ($arguments in $commands) {
-            $output = & bcdedit.exe $arguments 2>&1
-            if ($LASTEXITCODE -ne 0) { throw "bcdedit $($arguments -join ' ') failed for ${ComputerName}: $output" }
-        }
+        foreach ($arguments in $commands) { Invoke-Native -FilePath 'bcdedit.exe' -ArgumentList $arguments }
 
         # 3. mark the store as the "system store". Windows Setup only updates a system store, and
         #    'bcdedit /createstore' doesn't set this flag (bcdboot normally does). A BCD file is a
         #    registry hive, so we load it under our own name, set the two flags and unload it.
+        #    The registry can't load a hive from FAT32, so we work on a copy on the host's temp folder.
+        $tempBcd = Join-Path $env:TEMP "VbsLabBcd-$ComputerName"
+        Copy-Item -Path $bcd -Destination $tempBcd -Force
         $commands = @(
-            ,@('load', 'HKLM\VbsLabBcd', $bcd)
+            ,@('load', 'HKLM\VbsLabBcd', $tempBcd)
             ,@('add', 'HKLM\VbsLabBcd\Description', '/v', 'System', '/t', 'REG_DWORD', '/d', '1', '/f')
             ,@('add', 'HKLM\VbsLabBcd\Description', '/v', 'TreatAsSystem', '/t', 'REG_DWORD', '/d', '1', '/f')
             ,@('unload', 'HKLM\VbsLabBcd')
         )
-        foreach ($arguments in $commands) {
-            $output = & reg.exe $arguments 2>&1
-            if ($LASTEXITCODE -ne 0) { throw "reg $($arguments -join ' ') failed for ${ComputerName}: $output" }
-        }
+        foreach ($arguments in $commands) { Invoke-Native -FilePath 'reg.exe' -ArgumentList $arguments }
+        Copy-Item -Path $tempBcd -Destination $bcd -Force
+        Remove-Item -Path "$tempBcd*" -Force    # the copy and the .LOG files the registry made
 
         # Now mark the boot partition as EFI system partition, so the VM firmware boots from it
         Set-Partition -DiskNumber $disk.Number -PartitionNumber $efi.PartitionNumber -GptType '{c12a7328-f81f-11d2-ba4b-00a0c93ec93b}'
