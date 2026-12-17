@@ -119,6 +119,20 @@ function Build-LabDisk {
             if ($LASTEXITCODE -ne 0) { throw "bcdedit $($arguments -join ' ') failed for ${ComputerName}: $output" }
         }
 
+        # 3. mark the store as the "system store". Windows Setup only updates a system store, and
+        #    'bcdedit /createstore' doesn't set this flag (bcdboot normally does). A BCD file is a
+        #    registry hive, so we load it under our own name, set the two flags and unload it.
+        $commands = @(
+            ,@('load', 'HKLM\VbsLabBcd', $bcd)
+            ,@('add', 'HKLM\VbsLabBcd\Description', '/v', 'System', '/t', 'REG_DWORD', '/d', '1', '/f')
+            ,@('add', 'HKLM\VbsLabBcd\Description', '/v', 'TreatAsSystem', '/t', 'REG_DWORD', '/d', '1', '/f')
+            ,@('unload', 'HKLM\VbsLabBcd')
+        )
+        foreach ($arguments in $commands) {
+            $output = & reg.exe $arguments 2>&1
+            if ($LASTEXITCODE -ne 0) { throw "reg $($arguments -join ' ') failed for ${ComputerName}: $output" }
+        }
+
         # Now mark the boot partition as EFI system partition, so the VM firmware boots from it
         Set-Partition -DiskNumber $disk.Number -PartitionNumber $efi.PartitionNumber -GptType '{c12a7328-f81f-11d2-ba4b-00a0c93ec93b}'
 
