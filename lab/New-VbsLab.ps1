@@ -93,19 +93,22 @@ function Build-LabDisk {
         Copy-Item -Path "$winDrive\Windows\Boot\Fonts" -Destination $bootDir -Recurse -Force
         Copy-Item -Path "$bootDir\bootmgfw.efi" -Destination "$efiDrive\EFI\Boot\bootx64.efi" -Force
 
-        # 2. create the boot configuration (BCD) with bcdedit: a boot manager that starts one Windows
+        # 2. create the boot configuration (BCD) with bcdedit: a boot manager that starts one Windows.
+        #    'partition=X:' can't be used: X: is a mounted .vhdx on the host, so bcdedit would store
+        #    "C:\VbsLab\DC01.vhdx", which doesn't exist inside the VM. Instead:
+        #    'boot' = the disk the boot manager was started from, 'locate=' = search the partition with that path.
         $bcd    = "$bootDir\BCD"
         $loader = '{b6aa0bd8-d240-4999-af24-110ca7df1ca3}'   # fixed id for the Windows entry
         # The comma in front of each line keeps every command as its own array
         $commands = @(
             ,@('/createstore', $bcd)
             ,@('/store', $bcd, '/create', '{bootmgr}', '/d', 'Windows Boot Manager')
-            ,@('/store', $bcd, '/set', '{bootmgr}', 'device', "partition=$efiDrive")
+            ,@('/store', $bcd, '/set', '{bootmgr}', 'device', 'boot')
             ,@('/store', $bcd, '/set', '{bootmgr}', 'path', '\EFI\Microsoft\Boot\bootmgfw.efi')
             ,@('/store', $bcd, '/set', '{bootmgr}', 'timeout', '0')
             ,@('/store', $bcd, '/create', $loader, '/d', 'Windows Server', '/application', 'osloader')
-            ,@('/store', $bcd, '/set', $loader, 'device', "partition=$winDrive")
-            ,@('/store', $bcd, '/set', $loader, 'osdevice', "partition=$winDrive")
+            ,@('/store', $bcd, '/set', $loader, 'device', 'locate=\Windows\system32\winload.efi')
+            ,@('/store', $bcd, '/set', $loader, 'osdevice', 'locate=\Windows')
             ,@('/store', $bcd, '/set', $loader, 'path', '\Windows\system32\winload.efi')
             ,@('/store', $bcd, '/set', $loader, 'systemroot', '\Windows')
             ,@('/store', $bcd, '/set', '{bootmgr}', 'default', $loader)
