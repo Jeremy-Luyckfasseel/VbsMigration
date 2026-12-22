@@ -28,14 +28,16 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
-$sysvol    = "\\$((Get-ADDomain).DNSRoot)\SYSVOL"
+$domain    = (Get-ADDomain).DNSRoot
+# \\domain\SYSVOL\domain is a junction (link). -Recurse does not follow links, so start inside it.
+$sysvol    = "\\$domain\SYSVOL\$domain"
 $reference = '\.vbs\b|\b[cw]script\.exe'      # a .vbs file name, cscript.exe or wscript.exe
 
 $trials = [ordered]@{
     'Get-ChildItem *.vbs' = {
-        (Get-ChildItem -Path $sysvol -Filter '*.vbs' -Recurse -File).FullName
+        Get-ChildItem -Path $sysvol -Filter '*.vbs' -Recurse -File | ForEach-Object { $_.FullName }
         Invoke-Command -ComputerName $MemberServer -ScriptBlock {
-            (Get-ChildItem -Path $using:ScriptFolder -Filter '*.vbs' -Recurse -File).FullName
+            Get-ChildItem -Path $using:ScriptFolder -Filter '*.vbs' -Recurse -File | ForEach-Object { $_.FullName }
         }
     }
     'Select-String (text in files)' = {
@@ -101,6 +103,8 @@ if ($IncludeSysmon) {
             }
             finally {
                 Start-Process -FilePath "$folder\Sysmon64.exe" -ArgumentList '-u' -Wait -WindowStyle Hidden
+                # The uninstall leaves the copy that Sysmon made of itself.
+                Remove-Item -Path "$env:windir\Sysmon64.exe" -Force -ErrorAction SilentlyContinue
                 Remove-Item -Path $folder -Recurse -Force
             }
         }
