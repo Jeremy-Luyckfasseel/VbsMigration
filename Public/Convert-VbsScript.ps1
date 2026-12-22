@@ -9,6 +9,7 @@ function Convert-VbsScript {
         - ReviewNeeded:   at least one line was not converted, or PSScriptAnalyzer found an error.
                           The result is a .review.ps1 file that refuses to run until someone has checked it.
         - NotConvertible: nothing in the script can be converted. No file is written.
+        The property Warning tells when a translation is only an approximation, such as On Error Resume Next.
     .PARAMETER Path
         The .vbs file. Accepts the output of Find-VbsUsage.
     .PARAMETER OutputPath
@@ -40,22 +41,13 @@ function Convert-VbsScript {
             # Old scripts are usually saved as ANSI (code page 1252). A file with a BOM is recognised by itself.
             $lines = [System.IO.File]::ReadAllLines($file.FullName, [System.Text.Encoding]::GetEncoding(1252))
 
-            $hasAction   = $false
-            $reviewCount = 0
-            $converted = foreach ($line in $lines) {
-                $result = Convert-VbsLine -Line $line
-                if ($result) {
-                    if ($result.IsAction) { $hasAction = $true }
-                    $result.Text
-                }
-                else {
-                    $reviewCount++
-                    "# REVIEW: $line"
-                }
-            }
+            $results     = @(Convert-VbsCode -Line $lines)
+            $code        = $results.Text -join "`r`n"
+            $hasAction   = $results.IsAction -contains $true
+            $reviewCount = @($results | Where-Object NeedsReview).Count
+            $warnings    = @($results.Warning | Where-Object { $_ } | Select-Object -Unique)
 
-            $code     = $converted -join "`r`n"
-            $findings = @(Invoke-ScriptAnalyzer -ScriptDefinition $code -ErrorAction Stop)
+            $findings = @(if ($hasAction) { Invoke-ScriptAnalyzer -ScriptDefinition $code -ErrorAction Stop })
             $errors   = @($findings | Where-Object { $_.Severity -in 'Error', 'ParseError' })
 
             $status = if (-not $hasAction) { 'NotConvertible' }
@@ -86,6 +78,7 @@ function Convert-VbsScript {
                 Path        = $file.FullName
                 Status      = $status
                 ReviewLines = $reviewCount
+                Warning     = $warnings -join '; '
                 Findings    = ($findings | ForEach-Object { "$($_.RuleName): $($_.Message)" }) -join '; '
                 OutputFile  = $outputFile
             }

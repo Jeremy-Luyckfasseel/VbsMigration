@@ -2,7 +2,7 @@
 
 A PowerShell module that finds where VBScript is used in a Windows/Active Directory environment, inventories it, converts common patterns to PowerShell and validates the result.
 
-> Status: work in progress. The path from finding to report works for `.vbs` files in local folders. SYSVOL, scheduled tasks, other servers, `If` blocks, copying files and logging are not built yet.
+> Status: work in progress. The path from finding to report works for `.vbs` files in local folders. SYSVOL, scheduled tasks, other servers, string variables and logging are not built yet.
 
 ## Why
 
@@ -38,6 +38,14 @@ Add `-WhatIf` to `Convert-VbsScript` to see what would be written. The original 
 | `ReviewNeeded` | At least one line was not converted, or PSScriptAnalyzer found an error. | `.review.ps1` that refuses to run until someone has checked it |
 | `NotConvertible` | Nothing in the script can be converted. | Only in the report |
 
+### What is converted
+
+- `MapNetworkDrive`, `CreateFolder`, `CopyFile`, and the user name, computer name and domain
+- `If ... Then ... [Else ...] End If`, also on one line, with `FolderExists`, `FileExists`, `=` or `<>` as condition
+- `On Error Resume Next`, as an approximation: the report shows a warning
+
+A block that isn't supported, such as a loop, a function, `ElseIf` or a nested `If`, goes to review as a whole. That way no statement loses its condition.
+
 ### Adding a conversion rule
 
 Every VBScript statement has its own file in `Rules/`. To support a new one, add a file and a test:
@@ -47,7 +55,9 @@ Every VBScript statement has its own file in `Rules/`. To support a new one, add
 | `Name` | Name of the rule |
 | `Pattern` | Regular expression for the whole statement. `VALUE` stands for an argument: text, the user or computer name, or several of these joined with `&` |
 | `Values` | Names of the groups that hold such an argument and must be translated |
-| `Template` | The PowerShell command. `{path}` is replaced by the group named `path`. Empty for a declaration |
+| `Template` | The PowerShell command. `{path}` is replaced by the group named `path`. Empty when nothing has to be written |
+| `Declaration` | Optional. `$true` when the statement does nothing by itself, such as `Dim` |
+| `Warning` | Optional. Text for the report when the translation is only an approximation |
 
 ## Configuration
 
@@ -110,3 +120,6 @@ Invoke-ScriptAnalyzer -Path . -Recurse
 21. CodeConvert AI, *CodeConvert security incident, December 2026*. https://www.codeconvert.ai/bulletins/december-2026-security-incident
 22. Microsoft Learn, *CodeGeneration.EscapeSingleQuotedStringContent method*. https://learn.microsoft.com/en-us/dotnet/api/system.management.automation.language.codegeneration.escapesinglequotedstringcontent
 23. Microsoft Learn, *about_Character_Encoding* (files with and without a BOM). https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_character_encoding
+24. Microsoft Learn, *about_Comparison_Operators* (`-ceq` and `-cne`). https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_comparison_operators
+25. Microsoft Learn, *Handling errors in VBScript* (`On Error Resume Next`). https://learn.microsoft.com/en-us/office/client-developer/access/desktop-database-reference/handling-errors-in-vbscript
+26. Microsoft Learn, *CopyFile method* (overwrites by default). https://learn.microsoft.com/en-us/office/vba/language/reference/user-interface-help/copyfile-method

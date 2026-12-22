@@ -1,9 +1,7 @@
 function Convert-VbsLine {
     <#
     .SYNOPSIS
-        Converts one line of VBScript. Returns nothing when the line is not supported.
-    .OUTPUTS
-        Object with Text (the PowerShell line) and IsAction (false for comments and declarations).
+        Converts one line of VBScript. A line that is not supported comes back as a REVIEW comment.
     #>
     [CmdletBinding()]
     [OutputType([pscustomobject])]
@@ -14,23 +12,17 @@ function Convert-VbsLine {
     )
 
     # Empty lines and comments
-    if ($Line -match '^\s*$') {
-        return [pscustomobject]@{ Text = ''; IsAction = $false }
-    }
-    if ($Line -match "^\s*'(?<comment>.*)$") {
-        return [pscustomobject]@{ Text = '#' + $Matches.comment; IsAction = $false }
-    }
+    if ($Line -match '^\s*$') { return ConvertTo-LineResult -Text '' }
+    if ($Line -match "^\s*'(?<comment>.*)$") { return ConvertTo-LineResult -Text "#$($Matches.comment)" }
 
-    # If on one line: If [Not] objFSO.FolderExists("...") Then <statement>
-    if ($Line -match "^\s*If\s+(?<not>Not\s+)?\w+\.(?<test>FolderExists|FileExists)\(\s*(?<path>$script:VbsValue)\s*\)\s+Then\s+(?<action>.+)$") {
-        $found  = $Matches
-        $action = Convert-VbsLine -Line $found.action
-        if (-not $action.IsAction) { return }
-
-        $type      = if ($found.test -eq 'FolderExists') { 'Container' } else { 'Leaf' }
-        $condition = "Test-Path -LiteralPath $(ConvertTo-PsValue $found.path) -PathType $type"
-        if ($found.not) { $condition = "-not ($condition)" }
-        return [pscustomobject]@{ Text = "if ($condition) { $($action.Text) }"; IsAction = $true }
+    # If on one line: If <condition> Then <statement>
+    if ($Line -match '^\s*If\s+(?<condition>.+?)\s+Then\s+(?<action>\S.*)$') {
+        $found     = $Matches
+        $condition = ConvertTo-PsCondition -VbsCondition $found.condition
+        $action    = Convert-VbsLine -Line $found.action
+        if ($condition -and $action.IsAction) {
+            return ConvertTo-LineResult -Text "if ($condition) { $($action.Text) }" -IsAction
+        }
     }
 
     # All other statements come from the files in Rules
@@ -45,7 +37,10 @@ function Convert-VbsLine {
                 $value = if ($name -in $rule.Values) { ConvertTo-PsValue $found[$name] } else { $found[$name] }
                 $text  = $text.Replace("{$name}", $value)
             }
-            return [pscustomobject]@{ Text = $text; IsAction = ($text -ne '') }
+            return ConvertTo-LineResult -Text $text -IsAction:(-not $rule.Declaration) -Warning $rule.Warning
         }
     }
+
+    # No rule fits
+    ConvertTo-LineResult -Text "# REVIEW: $Line" -NeedsReview
 }

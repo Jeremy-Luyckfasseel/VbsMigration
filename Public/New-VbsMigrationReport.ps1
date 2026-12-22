@@ -30,8 +30,9 @@ function New-VbsMigrationReport {
         if (-not $PSCmdlet.ShouldProcess($OutputPath, 'Write report.csv and report.html')) { return }
 
         $null     = New-Item -ItemType Directory -Path $OutputPath -Force
-        $csvFile  = Join-Path -Path $OutputPath -ChildPath 'report.csv'
-        $htmlFile = Join-Path -Path $OutputPath -ChildPath 'report.html'
+        $folder   = Convert-Path -LiteralPath $OutputPath     # full path on disk
+        $csvFile  = Join-Path -Path $folder -ChildPath 'report.csv'
+        $htmlFile = Join-Path -Path $folder -ChildPath 'report.html'
 
         $results | Export-Csv -LiteralPath $csvFile -NoTypeInformation -Encoding UTF8
 
