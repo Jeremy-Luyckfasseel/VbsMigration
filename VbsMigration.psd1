@@ -5,9 +5,10 @@
     Author            = 'Jeremy Luyckfasseel'
     Description       = 'Finds VBScript usage, inventories it, converts common patterns to PowerShell and validates the result.'
     PowerShellVersion = '5.1'
+    RequiredModules   = @('PSScriptAnalyzer')
 
     # Public functions are added here one by one as they are written.
-    FunctionsToExport = @()
+    FunctionsToExport = @('Find-VbsUsage', 'Convert-VbsScript', 'New-VbsMigrationReport')
     CmdletsToExport   = @()
     VariablesToExport = @()
     AliasesToExport   = @()

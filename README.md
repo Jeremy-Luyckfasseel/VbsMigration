@@ -2,7 +2,7 @@
 
 A PowerShell module that finds where VBScript is used in a Windows/Active Directory environment, inventories it, converts common patterns to PowerShell and validates the result.
 
-> Status: work in progress. Only the module skeleton exists so far.
+> Status: work in progress. The path from finding to report works for `.vbs` files in local folders. SYSVOL, scheduled tasks, other servers, `If` blocks, copying files and logging are not built yet.
 
 ## Why
 
@@ -20,7 +20,38 @@ git clone https://github.com/Jeremy-Luyckfasseel/VbsMigration.git
 Import-Module .\VbsMigration\VbsMigration.psd1
 ```
 
+## Usage
+
+Find the scripts in a folder, convert them and write a report:
+
+```powershell
+Find-VbsUsage -Path C:\Scripts |
+    Convert-VbsScript -OutputPath C:\VbsMigration\Output |
+    New-VbsMigrationReport -OutputPath C:\VbsMigration\Output
+```
+
+Add `-WhatIf` to `Convert-VbsScript` to see what would be written. The original scripts are never changed. `Get-Help Convert-VbsScript -Full` explains every parameter.
+
+| Status | Meaning | Result |
+|---|---|---|
+| `FullyConverted` | Every line was recognised. This does not prove that the script behaves the same. | `.ps1` |
+| `ReviewNeeded` | At least one line was not converted, or PSScriptAnalyzer found an error. | `.review.ps1` that refuses to run until someone has checked it |
+| `NotConvertible` | Nothing in the script can be converted. | Only in the report |
+
+### Adding a conversion rule
+
+Every VBScript statement has its own file in `Rules/`. To support a new one, add a file and a test:
+
+| Key | Contents |
+|---|---|
+| `Name` | Name of the rule |
+| `Pattern` | Regular expression for the whole statement. `VALUE` stands for an argument: text, the user or computer name, or several of these joined with `&` |
+| `Values` | Names of the groups that hold such an argument and must be translated |
+| `Template` | The PowerShell command. `{path}` is replaced by the group named `path`. Empty for a declaration |
+
 ## Configuration
+
+Not used by the commands yet.
 
 Copy `Config/VbsMigration.config.example.psd1` to `Config/VbsMigration.config.psd1` and set the servers, scan sources and output folders.
 
@@ -32,6 +63,7 @@ Copy `Config/VbsMigration.config.example.psd1` to `Config/VbsMigration.config.ps
 | `VbsMigration.psm1` | Loads all functions from `Public` and `Private` |
 | `Public/` | Commands for the user, one function per file |
 | `Private/` | Internal helper functions |
+| `Rules/` | Conversion rules, one file per VBScript statement |
 | `Config/` | Example configuration file |
 | `Tests/` | Pester tests, run by GitHub Actions on every push |
 | `lab/` | Test lab: build script, answer file, sample VBScripts and the script that places them |
@@ -76,3 +108,5 @@ Invoke-ScriptAnalyzer -Path . -Recurse
 19. Microsoft Learn, *Sysmon (Sysinternals)*. https://learn.microsoft.com/en-us/sysinternals/downloads/sysmon
 20. CodeConvert AI, *VBScript to PowerShell converter*, used in the design experiments. https://www.codeconvert.ai/vbscript-to-powershell-converter
 21. CodeConvert AI, *CodeConvert security incident, December 2026*. https://www.codeconvert.ai/bulletins/december-2026-security-incident
+22. Microsoft Learn, *CodeGeneration.EscapeSingleQuotedStringContent method*. https://learn.microsoft.com/en-us/dotnet/api/system.management.automation.language.codegeneration.escapesinglequotedstringcontent
+23. Microsoft Learn, *about_Character_Encoding* (files with and without a BOM). https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_character_encoding

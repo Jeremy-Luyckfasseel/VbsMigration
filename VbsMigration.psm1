@@ -12,4 +12,13 @@ foreach ($file in @($private + $public)) {
     }
 }
 
+# What a VBScript argument may look like: "text", objNetwork.UserName, or several of these joined with &.
+# (?i: ) ignores upper and lower case, because [regex]::Matches() doesn't do that by default.
+$script:VbsTerm  = '(?i:"(?:[^"]|"")*"|\w+\.(?:UserName|ComputerName|UserDomain)\b)'
+$script:VbsValue = "$script:VbsTerm(?:\s*&\s*$script:VbsTerm)*"
+
+# Load the conversion rules, one file per VBScript statement.
+$script:VbsRules = Get-ChildItem -Path (Join-Path $PSScriptRoot 'Rules') -Filter '*.psd1' |
+    ForEach-Object { Import-PowerShellDataFile -LiteralPath $_.FullName }
+
 Export-ModuleMember -Function $public.BaseName
