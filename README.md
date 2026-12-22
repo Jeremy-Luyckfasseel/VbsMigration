@@ -35,7 +35,12 @@ Copy `Config/VbsMigration.config.example.psd1` to `Config/VbsMigration.config.ps
 | `Config/` | Example configuration file |
 | `Tests/` | Pester tests, run by GitHub Actions on every push |
 | `lab/` | Test lab: build script, answer file, sample VBScripts and the script that places them |
-| `docs/` | Documentation, such as the lab setup guide |
+| `docs/` | Documentation: lab setup guide and design experiments |
+| `experiments/` | Small trials behind the design choices, not part of the module |
+
+## Design choices
+
+How the options for converting, validating and finding were compared: [docs/design-experiments.md](docs/design-experiments.md).
 
 ## Test lab
 
@@ -66,3 +71,6 @@ Invoke-ScriptAnalyzer -Path . -Recurse
 14. Microsoft Learn, *Windows Setup automation overview (answer file search order)*. https://learn.microsoft.com/en-us/windows-hardware/manufacture/desktop/windows-setup-automation-overview
 15. Microsoft Learn, *IMAPI2 file system image (MsftFileSystemImage)*. https://learn.microsoft.com/en-us/windows/win32/api/imapi2fs/nn-imapi2fs-ifilesystemimage
 16. Microsoft Learn, *Msvm_Keyboard class (TypeKey)*. https://learn.microsoft.com/en-us/windows/win32/hyperv_v2/msvm-keyboard
+17. Microsoft Learn, *New-PSDrive* (`-Persist` and `-Scope Global`). https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.management/new-psdrive
+18. Microsoft Learn, *Parser.ParseInput method*. https://learn.microsoft.com/en-us/dotnet/api/system.management.automation.language.parser.parseinput
+19. Microsoft Learn, *Sysmon (Sysinternals)*. https://learn.microsoft.com/en-us/sysinternals/downloads/sysmon

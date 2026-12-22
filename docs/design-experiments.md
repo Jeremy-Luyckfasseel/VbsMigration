@@ -1,0 +1,103 @@
+# Design experiments
+
+Before building the module, each main part got a small trial: how to convert, how to validate and how to find VBScript. This page shows what was tried, what came out and what was chosen.
+
+The trial scripts are in `experiments/`. They are not part of the module. The convert and validate trials run in GitHub Actions on every push, in Windows PowerShell 5.1 and PowerShell 7, with the same results in both.
+
+## 1. Converting
+
+Options: an online AI converter, one regular expression per statement, or a tokenizer written for this project.
+
+```powershell
+.\experiments\convert\Compare-ConvertTrial.ps1
+```
+
+### Regular expressions and tokenizer
+
+Eleven `MapNetworkDrive` lines (`mapdrive-cases.psd1`) went through both versions.
+
+| Line | Regex | Tokenizer |
+|---|---|---|
+| Plain path | Correct | Correct |
+| User name added with `&` | Correct | Correct |
+| Other spacing and lower case | Correct (after a fix) | Correct |
+| Comment after the statement | Correct | Correct |
+| Apostrophe inside the text | Correct | Correct |
+| `&` inside the text | Correct | Correct |
+| `$` inside the text | Correct | Correct |
+| Two statements on one line with `:` | Marked for review | Correct |
+| Extra arguments (user, password) | Correctly marked for review | Correctly marked for review |
+| Function call in the path | Correctly marked for review | Correctly marked for review |
+| Built-in function without `()`, such as `Date` | **Wrong** | **Wrong** |
+
+| | Regex | Tokenizer |
+|---|---|---|
+| Lines of code (without comments and blank lines) | about 50 | about 75 |
+| Covers | everything in the five sample scripts that the MVP supports | `MapNetworkDrive` only |
+
+The five sample scripts through the regex version:
+
+| Script | Lines for review | As expected? |
+|---|---|---|
+| `MapDrives.vbs` | 0 | Yes, fully converted |
+| `CopyDefaults.vbs` | 0 | Yes, fully converted |
+| `CleanupTemp.vbs` | 1 (registry) | Yes, review needed |
+| `NetlogonLogon.vbs` | 4 (printers in a loop) | Yes, review needed |
+| `Inventory.vbs` | 5 (WMI) | Yes, nothing useful to convert |
+
+What the trial taught:
+
+- **Upper and lower case.** The first regex version turned `net.computername` into two variables that don't exist. In PowerShell `-match` ignores case, but `[regex]::Matches()` does not. `(?i)` fixes it.
+- **Unknown names.** Both versions turn `& Date` into `$Date`, an empty variable, without a warning. The module must only accept a variable name that got a value earlier in the script, and mark everything else for review.
+- **Single quotes.** VBScript never replaces variables inside text, PowerShell does so between double quotes. The converted text therefore goes between single quotes, so a path with `$` stays intact.
+- **`-Scope Global`.** According to the `New-PSDrive` documentation, a drive mapped inside a script disappears when the script ends, even with `-Persist`, unless `-Scope Global` is added. Logon scripts need this.
+
+### AI converter
+
+To do.
+
+### Choice
+
+Regular expressions. For statements on one line they give the same results as the tokenizer, with less code. The only difference, two statements on one line, ends safely in review.
+
+## 2. Validating
+
+Options: PSScriptAnalyzer or the PowerShell parser, which turns a script into a syntax tree (AST). The last column is a small check of our own on that tree: does every command that is called exist?
+
+```powershell
+.\experiments\validate\Compare-ValidateTrial.ps1
+```
+
+| Fault in the script | PSScriptAnalyzer | Parser | Own check on the AST |
+|---|---|---|---|
+| None (correct script) | - | - | - |
+| Missing closing brace | Found | Found | - |
+| Missing closing quote | Found | Found | - |
+| VBScript left: `If ... Then` | Found | Found | Found |
+| VBScript left: `Set x = ...` | Found | - | - |
+| VBScript left: `objFSO.CreateFolder "..."` | - | - | Found |
+| Alias instead of the full command | Found | - | - |
+| Variable that is never used | Found | - | - |
+| Typo in the command name | - | - | Found |
+| Joined text without parentheses | - | - | - |
+| Correct code, wrong folder | - | - | - |
+
+What the trial taught:
+
+- PSScriptAnalyzer reports everything the parser reports, plus bad habits such as aliases.
+- A clean result does not prove that a script works. A leftover VBScript method call is valid PowerShell syntax, so nothing complains until the script runs.
+- The last two faults are only visible when the script runs.
+
+### Choice
+
+PSScriptAnalyzer. The faults it misses are covered in two other places: the converter marks every line it doesn't recognise, so leftover VBScript can't slip through, and Pester tests run converted scripts and check the result.
+
+## 3. Finding
+
+Options: `Select-String`, the GroupPolicy module, `Get-ScheduledTask` and Sysmon logs. Run on DC01 in the [test lab](lab-setup.md):
+
+```powershell
+.\experiments\discover\Compare-DiscoverTrial.ps1 -IncludeSysmon
+```
+
+To do: run in the lab.
