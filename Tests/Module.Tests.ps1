@@ -23,7 +23,7 @@ Describe 'Example configuration' {
         $config = Import-PowerShellDataFile -Path $configPath
     }
 
-    It 'contains the key <_>' -ForEach @('Servers', 'ScanSources', 'OutputPath', 'LogPath') {
+    It 'contains the key <_>' -ForEach @('Domain', 'Servers', 'ScanSources', 'OutputPath', 'LogPath') {
         $config.Keys | Should -Contain $_
     }
 }

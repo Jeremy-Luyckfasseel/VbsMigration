@@ -174,6 +174,34 @@ Describe 'Convert-VbsScript' {
         $result.Findings | Should -BeLike 'PSAvoidAssignmentToAutomaticVariable*'
     }
 
+    It 'keeps two scripts with the same name apart' {
+        foreach ($folder in 'one', 'two') {
+            $null = New-Item -ItemType Directory -Path (Join-Path $TestDrive $folder)
+            Set-Content -LiteralPath (Join-Path $TestDrive "$folder/same.vbs") -Value "f.CreateFolder ""C:\$folder"""
+        }
+        $results = Find-VbsUsage -Path $TestDrive | Where-Object Path -Like '*same.vbs' | Convert-VbsScript -OutputPath 'TestDrive:\same'
+        $results.Status | Should -Be @('FullyConverted', 'FullyConverted')
+        $results[0].OutputFile | Should -Not -Be $results[1].OutputFile
+    }
+
+    It 'converts a script once when it was found in two places' {
+        $path  = Join-Path $samples 'MapDrives.vbs'
+        $found = 'GPO', 'SYSVOL' | ForEach-Object { [pscustomobject]@{ Server = 'lab.local'; Source = $_; Location = ''; Path = $path } }
+        $results = $found | Convert-VbsScript -OutputPath 'TestDrive:\places' -ErrorAction Stop
+        $results.Source | Should -Be @('GPO', 'SYSVOL')
+        $results.Status | Should -Be @('FullyConverted', 'FullyConverted')
+    }
+
+    It 'gives a batch file the status Reference' {
+        (Convert-VbsScript -Path (Join-Path $samples 'run-legacy.cmd') -OutputPath 'TestDrive:\ref').Status | Should -Be 'Reference'
+    }
+
+    It 'keeps a missing script in the results' {
+        $result = Convert-VbsScript -Path 'TestDrive:\gone.vbs' -OutputPath 'TestDrive:\gone' -ErrorAction SilentlyContinue
+        $result.Status  | Should -Be 'Failed'
+        $result.Warning | Should -Not -BeNullOrEmpty
+    }
+
     It 'handles an empty file' {
         $path = Join-Path $TestDrive 'empty.vbs'
         $null = New-Item -Path $path -ItemType File

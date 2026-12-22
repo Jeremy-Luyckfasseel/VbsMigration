@@ -2,7 +2,7 @@
 
 A PowerShell module that finds where VBScript is used in a Windows/Active Directory environment, inventories it, converts common patterns to PowerShell and validates the result.
 
-> Status: work in progress. The path from finding to report works for `.vbs` files in local folders. SYSVOL, scheduled tasks, other servers and logging are not built yet.
+> Status: work in progress. Finding, converting, checking and reporting work. Still to do: one command for the whole run, and more documentation.
 
 ## Why
 
@@ -22,13 +22,15 @@ Import-Module .\VbsMigration\VbsMigration.psd1
 
 ## Usage
 
-Find the scripts in a folder, convert them and write a report:
+Search the domain, convert what is found and write a report:
 
 ```powershell
-Find-VbsUsage -Path C:\Scripts |
+Find-VbsUsage -ConfigPath .\Config\VbsMigration.config.psd1 |
     Convert-VbsScript -OutputPath C:\VbsMigration\Output |
     New-VbsMigrationReport -OutputPath C:\VbsMigration\Output
 ```
+
+Only a folder on this computer, without a configuration file: `Find-VbsUsage -Path C:\Scripts`.
 
 Add `-WhatIf` to `Convert-VbsScript` to see what would be written. The original scripts are never changed. `Get-Help Convert-VbsScript -Full` explains every parameter.
 
@@ -37,6 +39,19 @@ Add `-WhatIf` to `Convert-VbsScript` to see what would be written. The original 
 | `FullyConverted` | Every line was recognised. This does not prove that the script behaves the same. | `.ps1` |
 | `ReviewNeeded` | At least one line was not converted, or PSScriptAnalyzer found an error. | `.review.ps1` that refuses to run until someone has checked it |
 | `NotConvertible` | Nothing in the script can be converted. | Only in the report |
+| `Reference` | Not a VBScript, but a file that mentions one, such as a `.cmd`. Change it by hand. | Only in the report |
+| `Failed` | The script could not be read or written. The report shows why. | Only in the report |
+
+### Where it searches
+
+| Source | Finds |
+|---|---|
+| `Sysvol` | `.vbs` files in SYSVOL and NETLOGON, and `.cmd`, `.bat`, `.ps1` and `.xml` files there that mention one |
+| `LogonScripts` | Scripts set in a GPO (logon, logoff, startup, shutdown) or on a user account |
+| `ScheduledTasks` | Tasks that start a `.vbs` file, on every server. Tasks from Windows itself are labelled |
+| `Folders` | `.vbs` files in these folders on every server, and `.cmd`, `.bat` and `.ps1` files that mention one |
+
+The servers are scanned at the same time with PowerShell Remoting. When a server or source fails, the others continue and the problem is shown and logged. The same script can be in the report more than once: as a file, and for each place that starts it. It is converted once.
 
 ### What is converted
 
@@ -62,9 +77,9 @@ Every VBScript statement has its own file in `Rules/`. To support a new one, add
 
 ## Configuration
 
-Not used by the commands yet.
+Copy `Config/VbsMigration.config.example.psd1` to `Config/VbsMigration.config.psd1` and set the domain, servers, scan sources and folders. The log is written to `LogPath`, one file per day.
 
-Copy `Config/VbsMigration.config.example.psd1` to `Config/VbsMigration.config.psd1` and set the servers, scan sources and output folders.
+You need administrator rights on the servers, because their files are read through the administrative share (`\\SRV01\C$`).
 
 ## Project structure
 
@@ -87,7 +102,7 @@ How the options for converting, validating and finding were compared: [docs/desi
 
 ## Test lab
 
-See [docs/lab-setup.md](docs/lab-setup.md).
+See [docs/lab-setup.md](docs/lab-setup.md). `lab/Test-VbsLab.ps1` runs the module in the lab and compares the result with the answer key, `lab/expected-findings.csv`.
 
 ## Running the tests
 
@@ -124,3 +139,6 @@ Invoke-ScriptAnalyzer -Path . -Recurse
 24. Microsoft Learn, *about_Comparison_Operators* (`-ceq` and `-cne`). https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_comparison_operators
 25. Microsoft Learn, *Handling errors in VBScript* (`On Error Resume Next`). https://learn.microsoft.com/en-us/office/client-developer/access/desktop-database-reference/handling-errors-in-vbscript
 26. Microsoft Learn, *CopyFile method* (overwrites by default). https://learn.microsoft.com/en-us/office/vba/language/reference/user-interface-help/copyfile-method
+27. Microsoft Learn, *Invoke-Command* (parallel on several computers). https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/invoke-command
+28. Microsoft Learn, *Get-GPOReport*. https://learn.microsoft.com/en-us/powershell/module/grouppolicy/get-gporeport
+29. Pester documentation, *Mocking*. https://pester.dev/docs/usage/mocking

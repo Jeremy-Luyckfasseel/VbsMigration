@@ -9,11 +9,20 @@ function Convert-VbsScript {
         - ReviewNeeded:   at least one line was not converted, or PSScriptAnalyzer found an error.
                           The result is a .review.ps1 file that refuses to run until someone has checked it.
         - NotConvertible: nothing in the script can be converted. No file is written.
+        - Reference:      not a .vbs file, but a file that mentions one. It has to be changed by hand.
+        - Failed:         the script could not be read or written. Warning contains the reason.
         The property Warning tells when a translation is only an approximation, such as On Error Resume Next.
     .PARAMETER Path
         The .vbs file. Accepts the output of Find-VbsUsage.
     .PARAMETER OutputPath
-        Folder for the converted scripts. It is created when it doesn't exist.
+        Folder for the converted scripts. It is created when it doesn't exist. The folders of the originals are kept
+        inside it, so two scripts with the same name don't get in each other's way.
+    .PARAMETER Server
+        Where the script was found. Comes from Find-VbsUsage and is only passed on to the report.
+    .PARAMETER Source
+        How the script was found. Only passed on to the report.
+    .PARAMETER Location
+        What refers to the script, such as a task or a GPO. Only passed on to the report.
     .PARAMETER Force
         Overwrite a converted script from an earlier run.
     .EXAMPLE
@@ -21,71 +30,56 @@ function Convert-VbsScript {
     .EXAMPLE
         Find-VbsUsage -Path C:\Scripts | Convert-VbsScript -OutputPath .\Output -WhatIf
     #>
+    [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSShouldProcess', '', Justification = 'Convert-VbsFile calls ShouldProcess; -WhatIf and -Confirm are passed on to it')]
     [CmdletBinding(SupportsShouldProcess)]
     [OutputType([pscustomobject])]
     param(
         [Parameter(Mandatory, ValueFromPipelineByPropertyName)]
-        [ValidatePattern('\.vbs$')]
         [string]$Path,
 
         [Parameter(Mandatory)]
         [string]$OutputPath,
 
+        [Parameter(ValueFromPipelineByPropertyName)]
+        [string]$Server,
+
+        [Parameter(ValueFromPipelineByPropertyName)]
+        [string]$Source,
+
+        [Parameter(ValueFromPipelineByPropertyName)]
+        [string]$Location,
+
         [switch]$Force
     )
 
+    begin { $done = @{} }     # results per file, because the same script can be found in several places
+
     process {
-        try {
-            $file = Get-Item -LiteralPath $Path -ErrorAction Stop
-
-            # Old scripts are usually saved as ANSI (code page 1252). A file with a BOM is recognised by itself.
-            $lines = [System.IO.File]::ReadAllLines($file.FullName, [System.Text.Encoding]::GetEncoding(1252))
-
-            $results     = @(Convert-VbsCode -Line $lines)
-            $code        = $results.Text -join "`r`n"
-            $hasAction   = $results.IsAction -contains $true
-            $reviewCount = @($results | Where-Object NeedsReview).Count
-            $warnings    = @($results.Warning | Where-Object { $_ } | Select-Object -Unique)
-
-            $findings = @(if ($hasAction) { Invoke-ScriptAnalyzer -ScriptDefinition $code -ErrorAction Stop })
-            $errors   = @($findings | Where-Object { $_.Severity -in 'Error', 'ParseError' })
-
-            $status = if (-not $hasAction) { 'NotConvertible' }
-                      elseif ($reviewCount -gt 0 -or $errors.Count -gt 0) { 'ReviewNeeded' }
-                      else { 'FullyConverted' }
-
-            $outputFile = $null
-            if ($status -ne 'NotConvertible') {
-                $extension = '.ps1'
-                if ($status -eq 'ReviewNeeded') {
-                    $extension = '.review.ps1'
-                    $code = "throw 'Not reviewed yet. Check every REVIEW line, then remove this line.'`r`n" + $code
-                }
-                $target = Join-Path -Path $OutputPath -ChildPath ($file.BaseName + $extension)
-
-                if ((Test-Path -LiteralPath $target) -and -not $Force) {
-                    throw "$target already exists. Use -Force to overwrite it."
-                }
-                if ($PSCmdlet.ShouldProcess($target, 'Write converted script')) {
-                    $null = New-Item -ItemType Directory -Path $OutputPath -Force
-                    # With a BOM, because Windows PowerShell 5.1 reads a file without one as ANSI.
-                    $outputFile = Join-Path -Path (Convert-Path -LiteralPath $OutputPath) -ChildPath ($file.BaseName + $extension)
-                    [System.IO.File]::WriteAllText($outputFile, $code, [System.Text.UTF8Encoding]::new($true))
-                }
+        if (-not $done.ContainsKey($Path)) {
+            $done[$Path] = [pscustomobject]@{
+                Status = 'Failed'; ReviewLines = 0; Warning = ''; Findings = ''; OutputFile = $null
             }
-
-            [pscustomobject]@{
-                Path        = $file.FullName
-                Status      = $status
-                ReviewLines = $reviewCount
-                Warning     = $warnings -join '; '
-                Findings    = ($findings | ForEach-Object { "$($_.RuleName): $($_.Message)" }) -join '; '
-                OutputFile  = $outputFile
+            try {
+                $done[$Path] = Convert-VbsFile -Path $Path -OutputPath $OutputPath -Force:$Force
+            }
+            catch {
+                # Report the problem and continue with the next script from the pipeline.
+                $done[$Path].Warning = "$_"
+                Write-VbsLog -Level ERROR -Message "Convert ${Path}: $_"
+                Write-Error "Could not convert ${Path}: $_"
             }
         }
-        catch {
-            # Report the problem and continue with the next script from the pipeline.
-            Write-Error "Could not convert ${Path}: $_"
+
+        [pscustomobject]@{
+            Server      = $Server
+            Source      = $Source
+            Location    = $Location
+            Path        = $Path
+            Status      = $done[$Path].Status
+            ReviewLines = $done[$Path].ReviewLines
+            Warning     = $done[$Path].Warning
+            Findings    = $done[$Path].Findings
+            OutputFile  = $done[$Path].OutputFile
         }
     }
 }
