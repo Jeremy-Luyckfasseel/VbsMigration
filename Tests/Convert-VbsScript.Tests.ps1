@@ -1,0 +1,251 @@
+# Pester shares variables between BeforeAll and It blocks, which PSScriptAnalyzer cannot see.
+[Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSUseDeclaredVarsMoreThanAssignments', '', Justification = 'Variables are used in other Pester blocks')]
+param()
+
+BeforeAll {
+    $repoRoot = Split-Path -Path $PSScriptRoot -Parent
+    $samples  = Join-Path -Path $repoRoot -ChildPath 'lab/samples'
+    Import-Module -Name (Join-Path -Path $repoRoot -ChildPath 'VbsMigration.psd1') -Force
+}
+
+Describe 'Convert-VbsLine: supported lines' {
+    It '<Name>' -ForEach @(
+        @{ Name = 'comment'
+           Vbs = "' maps the drives"
+           Expected = '# maps the drives' }
+        @{ Name = 'Dim'
+           Vbs = 'Dim objNetwork, objFSO'
+           Expected = '' }
+        @{ Name = 'CreateObject'
+           Vbs = 'Set objFSO = CreateObject("Scripting.FileSystemObject")'
+           Expected = '' }
+        @{ Name = 'MapNetworkDrive'
+           Vbs = 'objNetwork.MapNetworkDrive "S:", "\\SRV01\Shared"'
+           Expected = 'New-PSDrive -Name S -PSProvider FileSystem -Root ''\\SRV01\Shared'' -Persist -Scope Global' }
+        @{ Name = 'lower case, other spacing and a joined value'
+           Vbs = '  net.mapnetworkdrive   "S:"  ,"\\SRV01\"&net.computername'
+           Expected = 'New-PSDrive -Name S -PSProvider FileSystem -Root (''\\SRV01\'' + $env:COMPUTERNAME) -Persist -Scope Global' }
+        @{ Name = 'CreateFolder with a comment behind it'
+           Vbs = 'objFSO.CreateFolder "C:\Data" '' the "data" folder'
+           Expected = 'New-Item -ItemType Directory -Path ''C:\Data''' }
+        @{ Name = 'apostrophe and $ inside text'
+           Vbs = 'objFSO.CreateFolder "C:\Jan''s $files"'
+           Expected = 'New-Item -ItemType Directory -Path ''C:\Jan''''s $files''' }
+        @{ Name = 'If Not ... Then on one line'
+           Vbs = 'If Not objFSO.FolderExists("H:\Data") Then objFSO.CreateFolder "H:\Data"'
+           Expected = 'if (-not (Test-Path -LiteralPath ''H:\Data'' -PathType Container)) { New-Item -ItemType Directory -Path ''H:\Data'' }' }
+        @{ Name = 'If that compares the computer name'
+           Vbs = 'If objNetwork.ComputerName = "SRV01" Then objFSO.CreateFolder "C:\Data"'
+           Expected = 'if ($env:COMPUTERNAME -ceq ''SRV01'') { New-Item -ItemType Directory -Path ''C:\Data'' }' }
+        @{ Name = 'If with <> and Not'
+           Vbs = 'If Not n.UserDomain <> "LAB" Then f.CreateFolder "C:\Data"'
+           Expected = 'if (-not ($env:USERDOMAIN -cne ''LAB'')) { New-Item -ItemType Directory -Path ''C:\Data'' }' }
+        @{ Name = 'CopyFile with a joined value'
+           Vbs = 'objFSO.CopyFile "C:\app.ini", "C:\app-" & objNetwork.ComputerName & ".ini"'
+           Expected = 'Copy-Item -Path ''C:\app.ini'' -Destination (''C:\app-'' + $env:COMPUTERNAME + ''.ini'')' }
+        @{ Name = 'On Error Resume Next'
+           Vbs = 'On Error Resume Next'
+           Expected = '$ErrorActionPreference = ''SilentlyContinue''' }
+    ) {
+        InModuleScope VbsMigration -Parameters @{ Vbs = $Vbs } {
+            param($Vbs)
+            (Convert-VbsLine -Line $Vbs).Text
+        } | Should -BeExactly $Expected
+    }
+}
+
+Describe 'Convert-VbsLine: lines that must go to review' {
+    It '<Name>' -ForEach @(
+        @{ Name = 'extra arguments';              Vbs = 'n.MapNetworkDrive "S:", "\\SRV01\Shared", False, "user", "pw"' }
+        @{ Name = 'function call in the path';    Vbs = 'n.MapNetworkDrive "S:", "\\SRV01\" & UCase(strName)' }
+        @{ Name = 'unknown name in the path';     Vbs = 'n.MapNetworkDrive "S:", "\\SRV01\" & Date' }
+        @{ Name = 'two statements on one line';   Vbs = 'f.CreateFolder "C:\A" : f.CreateFolder "C:\B"' }
+        @{ Name = 'If with Else on one line';     Vbs = 'If f.FolderExists("C:\A") Then f.CreateFolder "C:\B" Else f.CreateFolder "C:\C"' }
+        @{ Name = 'If with an unknown statement'; Vbs = 'If f.FolderExists("C:\A") Then f.DeleteFolder "C:\A"' }
+        @{ Name = 'start of an If block';         Vbs = 'If f.FolderExists("C:\A") Then '' check first' }
+        @{ Name = 'If with And';                  Vbs = 'If f.FileExists("C:\A") And f.FileExists("C:\B") Then f.CreateFolder "C:\C"' }
+        @{ Name = 'CopyFile without overwriting'; Vbs = 'f.CopyFile "C:\A", "C:\B", False' }
+        @{ Name = 'On Error GoTo 0';              Vbs = 'On Error GoTo 0' }
+        @{ Name = 'registry';                     Vbs = 'objShell.RegWrite "HKLM\SOFTWARE\X", Now, "REG_SZ"' }
+    ) {
+        InModuleScope VbsMigration -Parameters @{ Vbs = $Vbs } {
+            param($Vbs)
+            (Convert-VbsLine -Line $Vbs).NeedsReview
+        } | Should -BeTrue
+    }
+}
+
+Describe 'Convert-VbsCode: blocks' {
+    BeforeAll {
+        # Private functions are only visible inside the module.
+        function Get-Converted ([string[]]$Vbs) {
+            InModuleScope VbsMigration -Parameters @{ Vbs = $Vbs } { param($Vbs) Convert-VbsCode -Line $Vbs }
+        }
+    }
+
+    It 'converts If ... Else ... End If' {
+        $results = Get-Converted 'If f.FileExists("C:\A") Then', 'f.CreateFolder "C:\B"', 'Else', 'f.CreateFolder "C:\C"', 'End If'
+        $results.Text | Should -Be @(
+            'if (Test-Path -LiteralPath ''C:\A'' -PathType Leaf) {'
+            '    New-Item -ItemType Directory -Path ''C:\B'''
+            '} else {'
+            '    New-Item -ItemType Directory -Path ''C:\C'''
+            '}'
+        )
+    }
+
+    It 'converts variables that got a value earlier' {
+        $results = Get-Converted 'strRoot = "\\SRV01\"', 'strPath = STRROOT & n.UserName', 'If strPath <> "" Then n.MapNetworkDrive "H:", strPath'
+        $results.Text | Should -Be @(
+            '$strRoot = ''\\SRV01\'''
+            '$strPath = ($STRROOT + $env:USERNAME)'
+            'if ($strPath -cne '''') { New-PSDrive -Name H -PSProvider FileSystem -Root $strPath -Persist -Scope Global }'
+        )
+    }
+
+    It 'marks <Name>' -ForEach @(
+        @{ Name = 'a variable without a value';           Vbs = 'f.CreateFolder strPath' }
+        @{ Name = 'a variable that gets its value later'; Vbs = 'f.CreateFolder strPath', 'strPath = "C:\A"' }
+        @{ Name = 'an unknown variable in a condition';   Vbs = 'If f.FolderExists(strPath) Then f.CreateFolder "C:\A"' }
+        @{ Name = 'a built-in function as value';         Vbs = 'strToday = Date' }
+        @{ Name = 'a number as value';                    Vbs = 'intCount = 5' }
+    ) {
+        (Get-Converted $Vbs)[0].NeedsReview | Should -BeTrue
+    }
+
+    It 'forgets the variables of the previous script' {
+        $null = Get-Converted 'strPath = "C:\A"'
+        (Get-Converted 'f.CreateFolder strPath').NeedsReview | Should -BeTrue
+    }
+
+    It 'marks only the unknown line inside a supported block' {
+        $results = Get-Converted 'If f.FileExists("C:\A") Then', 'f.DeleteFile "C:\A"', 'f.CreateFolder "C:\B"', 'End If'
+        $results.NeedsReview | Should -Be @($false, $true, $false, $false)
+    }
+
+    # Each block contains a CreateFolder that would be converted if it stood on its own.
+    It 'marks the whole block: <Name>' -ForEach @(
+        @{ Name = 'nested If'
+           Vbs = 'If f.FileExists("C:\A") Then', 'If f.FileExists("C:\B") Then', 'f.CreateFolder "C:\C"', 'End If', 'End If' }
+        @{ Name = 'ElseIf'
+           Vbs = 'If f.FileExists("C:\A") Then', 'f.CreateFolder "C:\B"', 'ElseIf f.FileExists("C:\C") Then', 'f.CreateFolder "C:\D"', 'End If' }
+        @{ Name = 'unknown condition'
+           Vbs = 'If Err.Number = 0 Then', 'f.CreateFolder "C:\A"', 'End If' }
+        @{ Name = 'condition over two lines'
+           Vbs = 'If f.FileExists("C:\A") And _', 'f.FileExists("C:\B") Then', 'f.CreateFolder "C:\C"', 'End If' }
+        @{ Name = 'loop'
+           Vbs = 'For Each x In y', 'f.CreateFolder "C:\A"', 'Next' }
+        @{ Name = 'procedure'
+           Vbs = 'Private Sub Make(x)', 'f.CreateFolder "C:\A"', 'End Sub' }
+        @{ Name = 'If without End If'
+           Vbs = 'If f.FileExists("C:\A") Then', 'f.CreateFolder "C:\B"' }
+    ) {
+        $results = Get-Converted $Vbs
+        $results | Should -HaveCount $Vbs.Count
+        $results.NeedsReview | Should -Not -Contain $false
+    }
+
+    It 'continues normally after a block that went to review' {
+        $results = Get-Converted 'For Each x In y', 'f.CreateFolder "C:\A"', 'Next', 'f.CreateFolder "C:\B"'
+        $results.NeedsReview | Should -Be @($true, $true, $true, $false)
+    }
+}
+
+Describe 'Convert-VbsScript' {
+    It 'gives every lab sample the status in lab/expected-findings.csv' {
+        $expected = Import-Csv -LiteralPath (Join-Path $repoRoot 'lab/expected-findings.csv') | Where-Object Script -Like '*.vbs'
+        foreach ($row in $expected) {
+            $result = Convert-VbsScript -Path (Join-Path $samples $row.Script) -OutputPath 'TestDrive:\status' -Force
+            $result.Status | Should -Be $row.ExpectedStatus -Because "that is the answer key for $($row.Script)"
+        }
+    }
+
+    It 'gives a warning for On Error Resume Next' {
+        $result = Convert-VbsScript -Path (Join-Path $samples 'CopyDefaults.vbs') -OutputPath 'TestDrive:\warning'
+        $result.Status  | Should -Be 'FullyConverted'
+        $result.Warning | Should -BeLike 'On Error Resume Next*'
+    }
+
+    It 'sends a script to review when a variable name is reserved in PowerShell' {
+        $path = Join-Path $TestDrive 'reserved.vbs'
+        Set-Content -LiteralPath $path -Value 'home = "C:\Data"', 'f.CreateFolder home'
+        $result = Convert-VbsScript -Path $path -OutputPath 'TestDrive:\reserved'
+        $result.Status   | Should -Be 'ReviewNeeded'
+        $result.Findings | Should -BeLike 'PSAvoidAssignmentToAutomaticVariable*'
+    }
+
+    It 'handles an empty file' {
+        $path = Join-Path $TestDrive 'empty.vbs'
+        $null = New-Item -Path $path -ItemType File
+        (Convert-VbsScript -Path $path -OutputPath 'TestDrive:\empty' -ErrorAction Stop).Status | Should -Be 'NotConvertible'
+    }
+
+    It 'converts MapDrives.vbs without PSScriptAnalyzer findings and leaves the original unchanged' {
+        $path   = Join-Path $samples 'MapDrives.vbs'
+        $before = (Get-FileHash -LiteralPath $path).Hash
+
+        $result = Convert-VbsScript -Path $path -OutputPath 'TestDrive:\map'
+
+        $result.Findings | Should -BeNullOrEmpty
+        $result.OutputFile | Should -Exist
+        (Get-FileHash -LiteralPath $path).Hash | Should -Be $before
+    }
+
+    It 'writes nothing with -WhatIf' {
+        Convert-VbsScript -Path (Join-Path $samples 'MapDrives.vbs') -OutputPath 'TestDrive:\whatif' -WhatIf
+        'TestDrive:\whatif' | Should -Not -Exist
+    }
+
+    It 'does not overwrite an earlier result without -Force' {
+        $arguments = @{ Path = Join-Path $samples 'MapDrives.vbs'; OutputPath = 'TestDrive:\twice' }
+        $null = Convert-VbsScript @arguments
+        { Convert-VbsScript @arguments -ErrorAction Stop } | Should -Throw '*already exists*'
+        (Convert-VbsScript @arguments -Force).Status | Should -Be 'FullyConverted'
+    }
+}
+
+Describe 'Converted scripts when they run' {
+    BeforeEach {
+        $folder = Join-Path $TestDrive "Jan$([char]0xE9)"   # 0xE9 = e with an accent
+        $vbs    = Join-Path $TestDrive 'test.vbs'
+        $code   = "If Not objFSO.FolderExists(""$folder"") Then objFSO.CreateFolder ""$folder"""
+        Remove-Item -LiteralPath $folder -ErrorAction SilentlyContinue
+    }
+
+    It 'creates the folder, also with an accent in an ANSI file' {
+        [System.IO.File]::WriteAllText($vbs, $code, [System.Text.Encoding]::GetEncoding(1252))
+        $result = Convert-VbsScript -Path $vbs -OutputPath $TestDrive -Force
+        $null = & $result.OutputFile
+        $folder | Should -Exist
+    }
+
+    It 'refuses to run a script that needs review' {
+        [System.IO.File]::WriteAllText($vbs, "$code`r`nobjShell.Run ""notepad.exe""")
+        $result = Convert-VbsScript -Path $vbs -OutputPath $TestDrive -Force
+        $result.OutputFile | Should -BeLike '*.review.ps1'
+        { & $result.OutputFile } | Should -Throw '*Not reviewed yet*'
+        $folder | Should -Not -Exist
+    }
+
+    It 'follows the right branch of If ... Else when the file <State>' -ForEach @(
+        @{ State = 'exists';         Exists = $true;  Expected = 'new' }
+        @{ State = 'does not exist'; Exists = $false; Expected = 'missing' }
+    ) {
+        $work    = (New-Item -ItemType Directory -Path (Join-Path $TestDrive "branch-$Exists")).FullName
+        $source  = Join-Path $work 'source.txt'
+        $new     = Join-Path $work 'new'
+        $missing = Join-Path $work 'missing'
+        if ($Exists) { Set-Content -LiteralPath $source -Value 'text' }
+
+        Set-Content -LiteralPath $vbs -Value @(
+            "If f.FileExists(""$source"") Then"
+            "    f.CopyFile ""$source"", ""$new"""
+            'Else'
+            "    f.CreateFolder ""$missing"""
+            'End If'
+        )
+        $null = & (Convert-VbsScript -Path $vbs -OutputPath $TestDrive -Force).OutputFile
+
+        (Get-ChildItem -LiteralPath $work | Where-Object Name -NE 'source.txt').Name | Should -Be $Expected
+    }
+}

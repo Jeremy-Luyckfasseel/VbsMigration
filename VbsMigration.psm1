@@ -12,4 +12,21 @@ foreach ($file in @($private + $public)) {
     }
 }
 
+# What a VBScript argument may look like: "text", objNetwork.UserName, a variable, or several of these joined with &.
+# (?i: ) ignores upper and lower case, because [regex]::Matches() doesn't do that by default.
+$script:VbsTerm  = '(?i:"(?:[^"]|"")*"|\w+\.(?:UserName|ComputerName|UserDomain)\b|[a-z_]\w*)'
+$script:VbsValue = "$script:VbsTerm(?:\s*&\s*$script:VbsTerm)*"
+
+# Variables that already got a value in the script that is being converted (names ignore upper and lower case).
+$script:VbsVariables = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+
+# First and last line of a VBScript block. An If only starts a block when nothing follows Then,
+# or when the line continues on the next one (_).
+$script:VbsBlockStart = '^\s*(?:If\b.*(?:\bThen\s*(?:''.*)?|\s_\s*)$|(?:For|Do|While|With|Select\s+Case)\b|(?:(?:Public|Private|Default)\s+)*(?:Sub|Function|Class)\b)'
+$script:VbsBlockEnd   = '^\s*(?:End\s+(?:If|Sub|Function|Class|With|Select)|Next|Loop|Wend)\b'
+
+# Load the conversion rules, one file per VBScript statement.
+$script:VbsRules = Get-ChildItem -Path (Join-Path $PSScriptRoot 'Rules') -Filter '*.psd1' |
+    ForEach-Object { Import-PowerShellDataFile -LiteralPath $_.FullName }
+
 Export-ModuleMember -Function $public.BaseName
