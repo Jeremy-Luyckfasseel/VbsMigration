@@ -54,7 +54,17 @@ What the trial taught:
 
 ### AI converter
 
-To do.
+[codeconvert.ai](https://www.codeconvert.ai/vbscript-to-powershell-converter), without extra instructions. The free version allows two conversions a day, so the scripts are being done over a few days. The output is in `experiments/convert/ai-converter/`.
+
+| Script | Result |
+|---|---|
+| `MapDrives.vbs` (22 December 2026) | Looks correct, not run yet. PSScriptAnalyzer reports nothing. It still uses the old `WScript.Network` and `FileSystemObject` objects, not PowerShell commands such as `New-PSDrive`. |
+| `CopyDefaults.vbs`, `NetlogonLogon.vbs`, `CleanupTemp.vbs`, `Inventory.vbs` | To do |
+
+![Output of the AI converter for MapDrives.vbs](images/ai-converter-MapDrives.jpg)
+
+- **Privacy.** Every script goes to an outside company. On 9 December 2026 this converter [reported a break-in](https://www.codeconvert.ai/bulletins/december-2026-security-incident) in which code sent to its free tools was exposed. Company scripts contain server names, paths and sometimes passwords. This test only used lab scripts with made-up names.
+- **Scale.** It converts one script at a time and doesn't know where the script runs.
 
 ### Choice
 

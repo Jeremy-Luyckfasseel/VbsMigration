@@ -1,0 +1,14 @@
+# GPO logon script: maps the home drive and the shared drive
+
+# Create the network and file system objects
+$objNetwork = New-Object -ComObject WScript.Network
+$objFSO = New-Object -ComObject Scripting.FileSystemObject
+
+# Map the network drives
+$objNetwork.MapNetworkDrive("H:", "\\SRV01\Home\" + $objNetwork.UserName)
+$objNetwork.MapNetworkDrive("S:", "\\SRV01\Shared")
+
+# Create the Documents folder on H: if it does not exist
+if (-not $objFSO.FolderExists("H:\Documents")) {
+    $objFSO.CreateFolder("H:\Documents")
+}

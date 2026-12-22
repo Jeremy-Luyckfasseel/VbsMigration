@@ -74,3 +74,5 @@ Invoke-ScriptAnalyzer -Path . -Recurse
 17. Microsoft Learn, *New-PSDrive* (`-Persist` and `-Scope Global`). https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.management/new-psdrive
 18. Microsoft Learn, *Parser.ParseInput method*. https://learn.microsoft.com/en-us/dotnet/api/system.management.automation.language.parser.parseinput
 19. Microsoft Learn, *Sysmon (Sysinternals)*. https://learn.microsoft.com/en-us/sysinternals/downloads/sysmon
+20. CodeConvert AI, *VBScript to PowerShell converter*, used in the design experiments. https://www.codeconvert.ai/vbscript-to-powershell-converter
+21. CodeConvert AI, *CodeConvert security incident, December 2026*. https://www.codeconvert.ai/bulletins/december-2026-security-incident
