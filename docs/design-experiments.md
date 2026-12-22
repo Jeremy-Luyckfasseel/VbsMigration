@@ -104,10 +104,32 @@ PSScriptAnalyzer. The faults it misses are covered in two other places: the conv
 
 ## 3. Finding
 
-Options: `Select-String`, the GroupPolicy module, `Get-ScheduledTask` and Sysmon logs. Run on DC01 in the [test lab](lab-setup.md):
+Options: `Select-String`, the GroupPolicy module, `Get-ScheduledTask` and Sysmon logs. Two simple ones were added during the trial: searching for `.vbs` files by name, and reading the logon script field of each user in Active Directory. Run on DC01 in the [test lab](lab-setup.md) on 22 December 2026, in Windows PowerShell 5.1:
 
 ```powershell
 .\experiments\discover\Compare-DiscoverTrial.ps1 -IncludeSysmon
 ```
 
-To do: run in the lab.
+What each method found of the seven known places in `lab/expected-findings.csv`:
+
+| Known place | `.vbs` file search | `Select-String` | GroupPolicy | `Get-ScheduledTask` | User logon script | Sysmon |
+|---|---|---|---|---|---|---|
+| GPO logon script `MapDrives.vbs` | Yes | Yes, in `scripts.ini` | Yes, with the GPO name | - | - | - |
+| `NetlogonLogon.vbs` in NETLOGON | Yes | - | - | - | Yes, with the user | - |
+| Scheduled task that runs `CleanupTemp.vbs` | - | - | - | Yes | - | Yes |
+| `CleanupTemp.vbs` in the script folder | Yes | - | - | - | - | - |
+| `CopyDefaults.vbs` in the script folder | Yes | - | - | - | - | - |
+| `Inventory.vbs` in the script folder | Yes | - | - | - | - | - |
+| `run-legacy.cmd`, which calls `Inventory.vbs` | - | Yes | - | - | - | - |
+| **Time** | 3.4 s | 3.8 s | 7.4 s | 8.8 s | 0.1 s | 52.6 s, including the installation |
+
+What the trial taught:
+
+- **No method finds everything.** A file search shows which scripts exist. The other methods show who starts them.
+- **SYSVOL contains a link.** The first run found nothing on DC01. `\\lab.local\SYSVOL\lab.local` is a junction, and `-Recurse` doesn't follow links: from `\\lab.local\SYSVOL` it finds 0 files, from inside `\\lab.local\SYSVOL\lab.local` it finds 8. There was no error message, so the module must start inside the link.
+- **Windows uses VBScript too.** Both servers have a built-in task, `CleanupOldPerfLogs`, that runs a `.vbs` file. The report should show that such tasks belong to Windows.
+- **Sysmon only sees what runs while it is watching.** It saw the one script that was started during the test. A script that runs once a year would be missed for a year. It also has to be installed on every server.
+
+### Choice
+
+The `.vbs` file search, `Select-String`, the GroupPolicy module and `Get-ScheduledTask`, plus the logon script field of users. Together they find all seven places. Sysmon is dropped: it needs an installation on every server and a long wait.

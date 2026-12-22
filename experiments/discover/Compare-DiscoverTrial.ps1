@@ -12,6 +12,7 @@
 .PARAMETER IncludeSysmon
     Also tries Sysmon on the member server: downloads it from Microsoft, accepts its license, installs it,
     starts the lab task, reads the log and uninstalls it again.
+    The uninstall leaves C:\Windows\Sysmon64.exe behind; restore the lab checkpoint to get rid of it.
 .EXAMPLE
     .\Compare-DiscoverTrial.ps1 -IncludeSysmon
 #>
@@ -103,8 +104,6 @@ if ($IncludeSysmon) {
             }
             finally {
                 Start-Process -FilePath "$folder\Sysmon64.exe" -ArgumentList '-u' -Wait -WindowStyle Hidden
-                # The uninstall leaves the copy that Sysmon made of itself.
-                Remove-Item -Path "$env:windir\Sysmon64.exe" -Force -ErrorAction SilentlyContinue
                 Remove-Item -Path $folder -Recurse -Force
             }
         }
