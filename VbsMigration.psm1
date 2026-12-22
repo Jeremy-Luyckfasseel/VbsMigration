@@ -20,6 +20,9 @@ $script:VbsValue = "$script:VbsTerm(?:\s*&\s*$script:VbsTerm)*"
 # Variables that already got a value in the script that is being converted (names ignore upper and lower case).
 $script:VbsVariables = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
 
+# Folder for the log file. Find-VbsUsage sets it from the configuration file.
+$script:VbsLogPath = $null
+
 # First and last line of a VBScript block. An If only starts a block when nothing follows Then,
 # or when the line continues on the next one (_).
 $script:VbsBlockStart = '^\s*(?:If\b.*(?:\bThen\s*(?:''.*)?|\s_\s*)$|(?:For|Do|While|With|Select\s+Case)\b|(?:(?:Public|Private|Default)\s+)*(?:Sub|Function|Class)\b)'
