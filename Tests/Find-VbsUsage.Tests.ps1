@@ -128,7 +128,9 @@ Describe 'Find-VbsInSysvol and Find-VbsLogonScript' {
         }
         $found.Source   | Should -Be @('GPO Logon script', 'User logon script')
         $found.Location | Should -Be @('GPO ''Drives''', '2 user(s): anna, bart')
-        $found.Path | ForEach-Object { $_ | Should -Exist }
+        $found[0].Path  | Should -Exist
+        # The test folder is on C:, so this path becomes \\lab.local\C$\... The real SYSVOL path is already a network path.
+        $found[1].Path  | Should -BeLike '*sysvol?scripts?NetlogonLogon.vbs'
     }
 }
 
