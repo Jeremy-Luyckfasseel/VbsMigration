@@ -30,3 +30,9 @@ jobs:
 
       - name: Run Pester tests
         run: Invoke-Pester -Path ./Tests -CI
+
+      # Trials from docs/design-experiments.md. Finding needs a domain, so that one runs in the lab only.
+      - name: Run the design experiments
+        run: |
+          ./experiments/convert/Compare-ConvertTrial.ps1 | Out-String -Width 160
+          ./experiments/validate/Compare-ValidateTrial.ps1 | Out-String -Width 200
