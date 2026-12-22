@@ -20,8 +20,9 @@ function Convert-VbsLine {
         $found     = $Matches
         $condition = ConvertTo-PsCondition -VbsCondition $found.condition
         $action    = Convert-VbsLine -Line $found.action
-        if ($condition -and $action.IsAction) {
-            return ConvertTo-LineResult -Text "if ($condition) { $($action.Text) }" -IsAction
+        # Nothing (Dim) or a # line (comment, REVIEW) can't stand between { }
+        if ($condition -and $action.Text -notmatch '^(?:#|$)') {
+            return ConvertTo-LineResult -Text "if ($condition) { $($action.Text) }" -IsAction:$action.IsAction -Warning $action.Warning
         }
     }
 
@@ -33,10 +34,14 @@ function Convert-VbsLine {
         if ($Line -match "^\s*$pattern\s*(?:'.*)?$") {
             $found = $Matches
             $text  = $rule.Template
+            $known = $true
             foreach ($name in $found.Keys | Where-Object { $_ -is [string] }) {
                 $value = if ($name -in $rule.Values) { ConvertTo-PsValue $found[$name] } else { $found[$name] }
-                $text  = $text.Replace("{$name}", $value)
+                if ($value) { $text = $text.Replace("{$name}", $value) } else { $known = $false }
             }
+            if (-not $known) { break }     # a name without a value, so this line needs review
+
+            if ($found.variable) { $null = $script:VbsVariables.Add($found.variable) }
             return ConvertTo-LineResult -Text $text -IsAction:(-not $rule.Declaration) -Warning $rule.Warning
         }
     }

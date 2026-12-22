@@ -2,7 +2,7 @@
 
 A PowerShell module that finds where VBScript is used in a Windows/Active Directory environment, inventories it, converts common patterns to PowerShell and validates the result.
 
-> Status: work in progress. The path from finding to report works for `.vbs` files in local folders. SYSVOL, scheduled tasks, other servers, string variables and logging are not built yet.
+> Status: work in progress. The path from finding to report works for `.vbs` files in local folders. SYSVOL, scheduled tasks, other servers and logging are not built yet.
 
 ## Why
 
@@ -41,6 +41,7 @@ Add `-WhatIf` to `Convert-VbsScript` to see what would be written. The original 
 ### What is converted
 
 - `MapNetworkDrive`, `CreateFolder`, `CopyFile`, and the user name, computer name and domain
+- Text variables, such as `strPath = "\\SRV01\Shared"`. A name that didn't get a value earlier in the script goes to review
 - `If ... Then ... [Else ...] End If`, also on one line, with `FolderExists`, `FileExists`, `=` or `<>` as condition
 - `On Error Resume Next`, as an approximation: the report shows a warning
 
@@ -53,7 +54,7 @@ Every VBScript statement has its own file in `Rules/`. To support a new one, add
 | Key | Contents |
 |---|---|
 | `Name` | Name of the rule |
-| `Pattern` | Regular expression for the whole statement. `VALUE` stands for an argument: text, the user or computer name, or several of these joined with `&` |
+| `Pattern` | Regular expression for the whole statement. `VALUE` stands for an argument: text, the user or computer name, a variable, or several of these joined with `&` |
 | `Values` | Names of the groups that hold such an argument and must be translated |
 | `Template` | The PowerShell command. `{path}` is replaced by the group named `path`. Empty when nothing has to be written |
 | `Declaration` | Optional. `$true` when the statement does nothing by itself, such as `Dim` |

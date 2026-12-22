@@ -16,6 +16,7 @@ function Convert-VbsCode {
         [string[]]$Line
     )
 
+    $script:VbsVariables.Clear()                                # every script starts without variables
     $block = [System.Collections.Generic.List[string]]::new()   # lines of the block we are in
     $depth = 0                                                  # how many blocks are open
 

@@ -94,6 +94,30 @@ Describe 'Convert-VbsCode: blocks' {
         )
     }
 
+    It 'converts variables that got a value earlier' {
+        $results = Get-Converted 'strRoot = "\\SRV01\"', 'strPath = STRROOT & n.UserName', 'If strPath <> "" Then n.MapNetworkDrive "H:", strPath'
+        $results.Text | Should -Be @(
+            '$strRoot = ''\\SRV01\'''
+            '$strPath = ($STRROOT + $env:USERNAME)'
+            'if ($strPath -cne '''') { New-PSDrive -Name H -PSProvider FileSystem -Root $strPath -Persist -Scope Global }'
+        )
+    }
+
+    It 'marks <Name>' -ForEach @(
+        @{ Name = 'a variable without a value';           Vbs = 'f.CreateFolder strPath' }
+        @{ Name = 'a variable that gets its value later'; Vbs = 'f.CreateFolder strPath', 'strPath = "C:\A"' }
+        @{ Name = 'an unknown variable in a condition';   Vbs = 'If f.FolderExists(strPath) Then f.CreateFolder "C:\A"' }
+        @{ Name = 'a built-in function as value';         Vbs = 'strToday = Date' }
+        @{ Name = 'a number as value';                    Vbs = 'intCount = 5' }
+    ) {
+        (Get-Converted $Vbs)[0].NeedsReview | Should -BeTrue
+    }
+
+    It 'forgets the variables of the previous script' {
+        $null = Get-Converted 'strPath = "C:\A"'
+        (Get-Converted 'f.CreateFolder strPath').NeedsReview | Should -BeTrue
+    }
+
     It 'marks only the unknown line inside a supported block' {
         $results = Get-Converted 'If f.FileExists("C:\A") Then', 'f.DeleteFile "C:\A"', 'f.CreateFolder "C:\B"', 'End If'
         $results.NeedsReview | Should -Be @($false, $true, $false, $false)
@@ -140,6 +164,14 @@ Describe 'Convert-VbsScript' {
         $result = Convert-VbsScript -Path (Join-Path $samples 'CopyDefaults.vbs') -OutputPath 'TestDrive:\warning'
         $result.Status  | Should -Be 'FullyConverted'
         $result.Warning | Should -BeLike 'On Error Resume Next*'
+    }
+
+    It 'sends a script to review when a variable name is reserved in PowerShell' {
+        $path = Join-Path $TestDrive 'reserved.vbs'
+        Set-Content -LiteralPath $path -Value 'home = "C:\Data"', 'f.CreateFolder home'
+        $result = Convert-VbsScript -Path $path -OutputPath 'TestDrive:\reserved'
+        $result.Status   | Should -Be 'ReviewNeeded'
+        $result.Findings | Should -BeLike 'PSAvoidAssignmentToAutomaticVariable*'
     }
 
     It 'handles an empty file' {
