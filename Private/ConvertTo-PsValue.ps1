@@ -24,6 +24,11 @@ function ConvertTo-PsValue {
             '\.UserName$'     { '$env:USERNAME'; break }
             '\.ComputerName$' { '$env:COMPUTERNAME'; break }
             '\.UserDomain$'   { '$env:USERDOMAIN'; break }
+            '^\w+\.ExpandEnvironmentStrings\(\s*(?<text>".*")' {
+                # Fills in names such as %APPDATA%, as VBScript does.
+                "[Environment]::ExpandEnvironmentVariables($(ConvertTo-PsValue $Matches.text))"
+                break
+            }
             '^\w+$'           { "`$$_"; break }
             default {
                 # Text: remove the outer quotes, then turn "" (a quote inside VBScript text) into ".
@@ -34,6 +39,6 @@ function ConvertTo-PsValue {
         }
     }
 
-    # Joined parts need parentheses, otherwise PowerShell reads + as a separate argument.
-    if (@($parts).Count -eq 1) { $parts } else { '(' + ($parts -join ' + ') + ')' }
+    # Joined parts and [Environment]:: need parentheses, otherwise PowerShell doesn't calculate them as an argument.
+    if (@($parts).Count -eq 1 -and $parts -notlike '`[*') { $parts } else { '(' + ($parts -join ' + ') + ')' }
 }

@@ -12,9 +12,9 @@ foreach ($file in @($private + $public)) {
     }
 }
 
-# What a VBScript argument may look like: "text", objNetwork.UserName, a variable, or several of these joined with &.
+# What a VBScript argument may look like: "text", objNetwork.UserName, an environment variable, a variable, or several of these joined with &.
 # (?i: ) ignores upper and lower case, because [regex]::Matches() doesn't do that by default.
-$script:VbsTerm  = '(?i:"(?:[^"]|"")*"|\w+\.(?:UserName|ComputerName|UserDomain)\b|[a-z_]\w*)'
+$script:VbsTerm  = '(?i:"(?:[^"]|"")*"|\w+\.ExpandEnvironmentStrings\(\s*"[^"]*"\s*\)|\w+\.(?:UserName|ComputerName|UserDomain)\b|[a-z_]\w*)'
 $script:VbsValue = "$script:VbsTerm(?:\s*&\s*$script:VbsTerm)*"
 
 # Variables that already got a value in the script that is being converted (names ignore upper and lower case).
