@@ -21,6 +21,49 @@ Describe 'Find-VbsUsage' {
     }
 }
 
+Describe 'Invoke-VbsMigration' {
+    BeforeAll {
+        $output = Join-Path $TestDrive 'full'
+        $config = Join-Path $TestDrive 'config.psd1'
+        Set-Content -LiteralPath $config -Value @"
+@{
+    Domain      = 'lab.local'
+    Servers     = @('SRV01')
+    ScanSources = @{ Folders = @('C:\Scripts') }
+    OutputPath  = '$output'
+    LogPath     = '$(Join-Path $TestDrive 'logs')'
+}
+"@
+        # The samples stand in for the servers. MapDrives.vbs is found in two places.
+        $found  = @(Find-VbsUsage -Path $samples)
+        $found += $found | Where-Object Path -Like '*MapDrives.vbs'
+        Mock -ModuleName VbsMigration Find-VbsOnServer { $found }.GetNewClosure()
+    }
+
+    AfterAll {
+        Remove-Module -Name VbsMigration     # also forgets the log folder
+        Import-Module -Name (Join-Path -Path $repoRoot -ChildPath 'VbsMigration.psd1') -Force
+    }
+
+    It 'writes nothing but the log with -WhatIf' {
+        $summary = Invoke-VbsMigration -ConfigPath $config -WhatIf
+        $summary.Files | Should -Be 5
+        $output        | Should -Not -Exist
+        Join-Path $TestDrive 'logs' | Should -Exist
+    }
+
+    It 'does the whole run and counts every script once' {
+        $summary = Invoke-VbsMigration -ConfigPath $config
+        $summary.Places         | Should -Be 6
+        $summary.Files          | Should -Be 5
+        $summary.FullyConverted | Should -Be 2
+        $summary.ReviewNeeded   | Should -Be 2
+        $summary.NotConvertible | Should -Be 1
+        $summary.Failed         | Should -Be 0
+        $summary.Report         | Should -Exist
+    }
+}
+
 Describe 'Find, convert, check and report' {
     It 'puts every found script in the CSV and HTML report' {
         Find-VbsUsage -Path $samples |

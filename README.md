@@ -2,7 +2,7 @@
 
 A PowerShell module that finds where VBScript is used in a Windows/Active Directory environment, inventories it, converts common patterns to PowerShell and validates the result.
 
-> Status: work in progress. Finding, converting, checking and reporting work. Still to do: one command for the whole run, and more documentation.
+> Status: work in progress. `RemoveNetworkDrive` still has to be added.
 
 ## Why
 
@@ -22,17 +22,39 @@ Import-Module .\VbsMigration\VbsMigration.psd1
 
 ## Usage
 
-Search the domain, convert what is found and write a report:
+One command does the whole run with the settings from the configuration file:
+
+```powershell
+Invoke-VbsMigration -ConfigPath .\Config\VbsMigration.config.psd1
+```
+
+It returns a summary, such as this one for the scripts in the test lab:
+
+```text
+Places         : 11
+Files          : 8
+FullyConverted : 2
+ReviewNeeded   : 2
+NotConvertible : 3
+Reference      : 1
+Failed         : 0
+Report         : C:\VbsMigration\Output\report.html
+```
+
+`Places` counts every place where VBScript was found, `Files` counts each file once. The details are in `report.html` and `report.csv`.
+
+The steps can also be used one by one, for example to convert only a part of what was found:
 
 ```powershell
 Find-VbsUsage -ConfigPath .\Config\VbsMigration.config.psd1 |
+    Where-Object Server -eq 'SRV01' |
     Convert-VbsScript -OutputPath C:\VbsMigration\Output |
     New-VbsMigrationReport -OutputPath C:\VbsMigration\Output
 ```
 
 Only a folder on this computer, without a configuration file: `Find-VbsUsage -Path C:\Scripts`.
 
-Add `-WhatIf` to `Convert-VbsScript` to see what would be written. The original scripts are never changed. `Get-Help Convert-VbsScript -Full` explains every parameter.
+Add `-WhatIf` to see what would be written. A second run doesn't overwrite converted scripts unless you add `-Force`. The original scripts are never changed. `Get-Help <command> -Full` explains every parameter.
 
 | Status | Meaning | Result |
 |---|---|---|
@@ -99,6 +121,10 @@ You need administrator rights on the servers, because their files are read throu
 ## Design choices
 
 How the options for converting, validating and finding were compared: [docs/design-experiments.md](docs/design-experiments.md).
+
+## Test results
+
+The seven requirements for the basic version, and how each was tested: [docs/test-results.md](docs/test-results.md).
 
 ## Test lab
 
