@@ -79,10 +79,13 @@ The servers are scanned at the same time with PowerShell Remoting. When a server
 
 - `MapNetworkDrive`, `CreateFolder`, `CopyFile`, and the user name, computer name and domain
 - Text variables, such as `strPath = "\\SRV01\Shared"`. A name that didn't get a value earlier in the script goes to review
-- `If ... Then ... [Else ...] End If`, also on one line, with `FolderExists`, `FileExists`, `=` or `<>` as condition
+- `If ... Then ... [ElseIf ...] [Else ...] End If`, also nested or on one line, with `FolderExists`, `FileExists`, `=` or `<>` as condition
+- Error handling: `On Error GoTo 0`, `Err.Clear` and checks such as `If Err.Number <> 0 Then`
 - `On Error Resume Next`, as an approximation: the report shows a warning
 
-A block that isn't supported, such as a loop, a function, `ElseIf` or a nested `If`, goes to review as a whole. That way no statement loses its condition.
+A block that isn't supported, such as a loop, a function or an `If` with an unknown condition, goes to review as a whole. That way no statement loses its condition.
+
+VBScript stops at the first error, unless the script says otherwise. PowerShell continues after most errors, so every converted script starts with `$ErrorActionPreference = 'Stop'`.
 
 ### Adding a conversion rule
 
@@ -168,3 +171,5 @@ Invoke-ScriptAnalyzer -Path . -Recurse
 27. Microsoft Learn, *Invoke-Command* (parallel on several computers). https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/invoke-command
 28. Microsoft Learn, *Get-GPOReport*. https://learn.microsoft.com/en-us/powershell/module/grouppolicy/get-gporeport
 29. Pester documentation, *Mocking*. https://pester.dev/docs/usage/mocking
+30. Microsoft Learn, *about_Preference_Variables* (`$ErrorActionPreference`). https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_preference_variables
+31. Microsoft Learn, *about_Automatic_Variables* (`$Error`). https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_automatic_variables

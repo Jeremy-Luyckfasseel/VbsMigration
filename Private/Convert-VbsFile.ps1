@@ -23,8 +23,10 @@ function Convert-VbsFile {
     # Old scripts are usually saved as ANSI (code page 1252). A file with a BOM is recognised by itself.
     $lines = [System.IO.File]::ReadAllLines($file.FullName, [System.Text.Encoding]::GetEncoding(1252))
 
+    $script:VbsVariables.Clear()     # every script starts without variables
     $results     = @(Convert-VbsCode -Line $lines)
-    $code        = $results.Text -join "`r`n"
+    # VBScript stops at the first error, PowerShell continues after most errors. Stop makes them the same.
+    $code        = @('$ErrorActionPreference = ''Stop''') + $results.Text -join "`r`n"
     $hasAction   = $results.IsAction -contains $true
     $reviewCount = @($results | Where-Object NeedsReview).Count
     $warnings    = @($results.Warning | Where-Object { $_ } | Select-Object -Unique)

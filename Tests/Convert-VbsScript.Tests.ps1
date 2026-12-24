@@ -45,7 +45,16 @@ Describe 'Convert-VbsLine: supported lines' {
            Expected = 'Copy-Item -Path ''C:\app.ini'' -Destination (''C:\app-'' + $env:COMPUTERNAME + ''.ini'')' }
         @{ Name = 'On Error Resume Next'
            Vbs = 'On Error Resume Next'
-           Expected = '$ErrorActionPreference = ''SilentlyContinue''' }
+           Expected = '$ErrorActionPreference = ''SilentlyContinue''; $Error.Clear()' }
+        @{ Name = 'On Error GoTo 0'
+           Vbs = 'On Error GoTo 0'
+           Expected = '$ErrorActionPreference = ''Stop''; $Error.Clear()' }
+        @{ Name = 'check on Err.Number'
+           Vbs = 'If Err.Number <> 0 Then f.CreateFolder "C:\Data"'
+           Expected = 'if ($Error.Count -gt 0) { New-Item -ItemType Directory -Path ''C:\Data'' }' }
+        @{ Name = 'check on Err without .Number'
+           Vbs = 'If Err = 0 Then Err.Clear'
+           Expected = 'if ($Error.Count -eq 0) { $Error.Clear() }' }
     ) {
         InModuleScope VbsMigration -Parameters @{ Vbs = $Vbs } {
             param($Vbs)
@@ -65,7 +74,7 @@ Describe 'Convert-VbsLine: lines that must go to review' {
         @{ Name = 'start of an If block';         Vbs = 'If f.FolderExists("C:\A") Then '' check first' }
         @{ Name = 'If with And';                  Vbs = 'If f.FileExists("C:\A") And f.FileExists("C:\B") Then f.CreateFolder "C:\C"' }
         @{ Name = 'CopyFile without overwriting'; Vbs = 'f.CopyFile "C:\A", "C:\B", False' }
-        @{ Name = 'On Error GoTo 0';              Vbs = 'On Error GoTo 0' }
+        @{ Name = 'check on one error number';    Vbs = 'If Err.Number = 70 Then f.CreateFolder "C:\A"' }
         @{ Name = 'registry';                     Vbs = 'objShell.RegWrite "HKLM\SOFTWARE\X", Now, "REG_SZ"' }
     ) {
         InModuleScope VbsMigration -Parameters @{ Vbs = $Vbs } {
@@ -79,7 +88,11 @@ Describe 'Convert-VbsCode: blocks' {
     BeforeAll {
         # Private functions are only visible inside the module.
         function Get-Converted ([string[]]$Vbs) {
-            InModuleScope VbsMigration -Parameters @{ Vbs = $Vbs } { param($Vbs) Convert-VbsCode -Line $Vbs }
+            InModuleScope VbsMigration -Parameters @{ Vbs = $Vbs } {
+                param($Vbs)
+                $script:VbsVariables.Clear()
+                Convert-VbsCode -Line $Vbs
+            }
         }
     }
 
@@ -113,9 +126,34 @@ Describe 'Convert-VbsCode: blocks' {
         (Get-Converted $Vbs)[0].NeedsReview | Should -BeTrue
     }
 
-    It 'forgets the variables of the previous script' {
-        $null = Get-Converted 'strPath = "C:\A"'
-        (Get-Converted 'f.CreateFolder strPath').NeedsReview | Should -BeTrue
+    It 'converts nested blocks and ElseIf' {
+        $results = Get-Converted @(
+            'If f.FileExists("C:\A") Then'
+            'If f.FileExists("C:\B") Then'
+            'f.CreateFolder "C:\C"'
+            'Else'
+            'f.CreateFolder "C:\D"'
+            'End If'
+            'ElseIf n.UserName = "anna" Then'
+            'f.CreateFolder "C:\E"'
+            'End If'
+        )
+        $results.Text | Should -Be @(
+            'if (Test-Path -LiteralPath ''C:\A'' -PathType Leaf) {'
+            '    if (Test-Path -LiteralPath ''C:\B'' -PathType Leaf) {'
+            '        New-Item -ItemType Directory -Path ''C:\C'''
+            '    } else {'
+            '        New-Item -ItemType Directory -Path ''C:\D'''
+            '    }'
+            '} elseif ($env:USERNAME -ceq ''anna'') {'
+            '    New-Item -ItemType Directory -Path ''C:\E'''
+            '}'
+        )
+    }
+
+    It 'marks only the inner block when that one is not supported' {
+        $results = Get-Converted 'If f.FileExists("C:\A") Then', 'For Each x In y', 'f.CreateFolder "C:\B"', 'Next', 'f.CreateFolder "C:\C"', 'End If'
+        $results.NeedsReview | Should -Be @($false, $true, $true, $true, $false, $false)
     }
 
     It 'marks only the unknown line inside a supported block' {
@@ -125,12 +163,14 @@ Describe 'Convert-VbsCode: blocks' {
 
     # Each block contains a CreateFolder that would be converted if it stood on its own.
     It 'marks the whole block: <Name>' -ForEach @(
-        @{ Name = 'nested If'
-           Vbs = 'If f.FileExists("C:\A") Then', 'If f.FileExists("C:\B") Then', 'f.CreateFolder "C:\C"', 'End If', 'End If' }
-        @{ Name = 'ElseIf'
-           Vbs = 'If f.FileExists("C:\A") Then', 'f.CreateFolder "C:\B"', 'ElseIf f.FileExists("C:\C") Then', 'f.CreateFolder "C:\D"', 'End If' }
+        @{ Name = 'ElseIf with an unknown condition'
+           Vbs = 'If f.FileExists("C:\A") Then', 'f.CreateFolder "C:\B"', 'ElseIf x > 5 Then', 'f.CreateFolder "C:\D"', 'End If' }
+        @{ Name = 'Else If with a space'
+           Vbs = 'If f.FileExists("C:\A") Then', 'Else If f.FileExists("C:\B") Then', 'f.CreateFolder "C:\C"', 'End If', 'f.CreateFolder "C:\D"', 'End If' }
         @{ Name = 'unknown condition'
-           Vbs = 'If Err.Number = 0 Then', 'f.CreateFolder "C:\A"', 'End If' }
+           Vbs = 'If x > 5 Then', 'f.CreateFolder "C:\A"', 'End If' }
+        @{ Name = 'unknown condition with a supported block inside'
+           Vbs = 'If x > 5 Then', 'If f.FileExists("C:\A") Then', 'f.CreateFolder "C:\B"', 'End If', 'End If' }
         @{ Name = 'condition over two lines'
            Vbs = 'If f.FileExists("C:\A") And _', 'f.FileExists("C:\B") Then', 'f.CreateFolder "C:\C"', 'End If' }
         @{ Name = 'loop'
@@ -202,6 +242,15 @@ Describe 'Convert-VbsScript' {
         $result.Warning | Should -Not -BeNullOrEmpty
     }
 
+    It 'forgets the variables of the previous script' {
+        $first  = Join-Path $TestDrive 'first.vbs'
+        $second = Join-Path $TestDrive 'second.vbs'
+        Set-Content -LiteralPath $first -Value 'strPath = "C:\A"', 'f.CreateFolder strPath'
+        Set-Content -LiteralPath $second -Value 'f.CreateFolder "C:\B"', 'f.CreateFolder strPath'
+        $first, $second | ForEach-Object { (Convert-VbsScript -Path $_ -OutputPath 'TestDrive:\forget').Status } |
+            Should -Be @('FullyConverted', 'ReviewNeeded')
+    }
+
     It 'handles an empty file' {
         $path = Join-Path $TestDrive 'empty.vbs'
         $null = New-Item -Path $path -ItemType File
@@ -233,6 +282,13 @@ Describe 'Convert-VbsScript' {
 }
 
 Describe 'Converted scripts when they run' {
+    BeforeAll {
+        # Old VBScripts are saved as ANSI. With another encoding the accent in the folder name goes wrong.
+        function Write-VbsFile ([string]$Path, [string[]]$Line) {
+            [System.IO.File]::WriteAllLines($Path, $Line, [System.Text.Encoding]::GetEncoding(1252))
+        }
+    }
+
     BeforeEach {
         $folder = Join-Path $TestDrive "Jan$([char]0xE9)"   # 0xE9 = e with an accent
         $vbs    = Join-Path $TestDrive 'test.vbs'
@@ -241,14 +297,14 @@ Describe 'Converted scripts when they run' {
     }
 
     It 'creates the folder, also with an accent in an ANSI file' {
-        [System.IO.File]::WriteAllText($vbs, $code, [System.Text.Encoding]::GetEncoding(1252))
+        Write-VbsFile -Path $vbs -Line $code
         $result = Convert-VbsScript -Path $vbs -OutputPath $TestDrive -Force
         $null = & $result.OutputFile
         $folder | Should -Exist
     }
 
     It 'refuses to run a script that needs review' {
-        [System.IO.File]::WriteAllText($vbs, "$code`r`nobjShell.Run ""notepad.exe""")
+        Write-VbsFile -Path $vbs -Line $code, 'objShell.Run "notepad.exe"'
         $result = Convert-VbsScript -Path $vbs -OutputPath $TestDrive -Force
         $result.OutputFile | Should -BeLike '*.review.ps1'
         { & $result.OutputFile } | Should -Throw '*Not reviewed yet*'
@@ -265,7 +321,7 @@ Describe 'Converted scripts when they run' {
         $missing = Join-Path $work 'missing'
         if ($Exists) { Set-Content -LiteralPath $source -Value 'text' }
 
-        Set-Content -LiteralPath $vbs -Value @(
+        Write-VbsFile -Path $vbs -Line @(
             "If f.FileExists(""$source"") Then"
             "    f.CopyFile ""$source"", ""$new"""
             'Else'
@@ -275,5 +331,25 @@ Describe 'Converted scripts when they run' {
         $null = & (Convert-VbsScript -Path $vbs -OutputPath $TestDrive -Force).OutputFile
 
         (Get-ChildItem -LiteralPath $work | Where-Object Name -NE 'source.txt').Name | Should -Be $Expected
+    }
+
+    It 'stops at the first error, as VBScript does' {
+        # Creating a folder that already exists is an error in both languages.
+        Write-VbsFile -Path $vbs -Line "f.CreateFolder ""$TestDrive""", "f.CreateFolder ""$folder"""
+        $result = Convert-VbsScript -Path $vbs -OutputPath $TestDrive -Force
+        { & $result.OutputFile } | Should -Throw
+        $folder | Should -Not -Exist
+    }
+
+    It 'reacts to an error with Err.Number: <Name>' -ForEach @(
+        @{ Name = 'an error';             First = 'f.CreateFolder "{0}"';                       Reacts = $true }
+        @{ Name = 'an error, cleared';    First = 'f.CreateFolder "{0}"', 'Err.Clear';          Reacts = $false }
+        @{ Name = 'no error';             First = 'If f.FolderExists("{0}\x") Then Err.Clear';  Reacts = $false }
+    ) {
+        $code = @('On Error Resume Next') + ($First -replace '\{0\}', "$TestDrive") +
+            @('If Err.Number <> 0 Then', "f.CreateFolder ""$folder""", 'End If')
+        Write-VbsFile -Path $vbs -Line $code
+        $null = & (Convert-VbsScript -Path $vbs -OutputPath $TestDrive -Force).OutputFile
+        Test-Path -LiteralPath $folder | Should -Be $Reacts
     }
 }

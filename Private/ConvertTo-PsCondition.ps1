@@ -27,6 +27,11 @@ function ConvertTo-PsCondition {
         $operator  = if ($found.operator -eq '=') { '-ceq' } else { '-cne' }
         $condition = "$left $operator $(ConvertTo-PsValue $found.right)"
     }
+    # Err.Number = 0 (no error so far) or Err.Number <> 0. PowerShell keeps the errors in the list $Error.
+    elseif ($VbsCondition -match '^(?<not>Not\s+)?Err(?:\.Number)?\s*(?<operator>=|<>)\s*0$') {
+        $found     = $Matches
+        $condition = if ($found.operator -eq '=') { '$Error.Count -eq 0' } else { '$Error.Count -gt 0' }
+    }
     else { return }
 
     if ($found.not) { "-not ($condition)" } else { $condition }

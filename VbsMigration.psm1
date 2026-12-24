@@ -24,8 +24,8 @@ $script:VbsVariables = [System.Collections.Generic.HashSet[string]]::new([System
 $script:VbsLogPath = $null
 
 # First and last line of a VBScript block. An If only starts a block when nothing follows Then,
-# or when the line continues on the next one (_).
-$script:VbsBlockStart = '^\s*(?:If\b.*(?:\bThen\s*(?:''.*)?|\s_\s*)$|(?:For|Do|While|With|Select\s+Case)\b|(?:(?:Public|Private|Default)\s+)*(?:Sub|Function|Class)\b)'
+# or when the line continues on the next one (_). "Else If" with a space is an Else with a new block inside.
+$script:VbsBlockStart = '^\s*(?:(?:Else\s+)?If\b.*(?:\bThen\s*(?:''.*)?|\s_\s*)$|(?:For|Do|While|With|Select\s+Case)\b|(?:(?:Public|Private|Default)\s+)*(?:Sub|Function|Class)\b)'
 $script:VbsBlockEnd   = '^\s*(?:End\s+(?:If|Sub|Function|Class|With|Select)|Next|Loop|Wend)\b'
 
 # Load the conversion rules, one file per VBScript statement.

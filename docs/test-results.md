@@ -10,7 +10,7 @@ The proposal lists seven requirements for the basic version. This page shows how
 | 1 | Finds every VBScript reference placed on DC01 and SRV01 | Lab, compared with `lab/expected-findings.csv` | 7 of 7 found, with the right status |
 | 2 | Continues when a server can't be reached, and reports it | Lab, with a server that doesn't exist; Pester | Error and log line for `SRV99`, same findings for the other servers |
 | 3 | Converts sample scripts with only supported code | Pester | Passed for the statements in the README. `RemoveNetworkDrive` still has to be added |
-| 4 | Marks every unsupported line, and never calls such a script fully converted | Pester | Passed, also for loops, functions, `ElseIf` and nested `If` blocks |
+| 4 | Marks every unsupported line, and never calls such a script fully converted | Pester | Passed, also for loops, functions and `If` blocks with an unknown condition |
 | 5 | Leaves the original scripts unchanged | Lab and Pester, hash before and after | 8 of 8 files unchanged |
 | 6 | Fully converted scripts have no PSScriptAnalyzer errors; review scripts are blocked | Pester; the converter checks every script itself | Passed |
 | 7 | Scans the servers in parallel | Lab, scan times in the log | The times overlap, see below |
