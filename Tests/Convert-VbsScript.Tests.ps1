@@ -422,6 +422,10 @@ Describe 'Converted scripts when they run' {
             $values.Number | Should -Be 5
             $values.New | Should -Be '5!'
             $values.PSObject.Properties.Name | Should -Not -Contain 'Old'
+
+            # The rule assumes that RegWrite without a type writes text. Check that with the real RegWrite.
+            (New-Object -ComObject WScript.Shell).RegWrite('HKCU\Software\VbsMigrationTest\Sub\Default', 'text')
+            (Get-Item -LiteralPath "$key\Sub").GetValueKind('Default') | Should -Be 'String'
         }
         finally {
             Remove-Item -LiteralPath $key -Recurse -ErrorAction SilentlyContinue

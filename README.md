@@ -182,3 +182,4 @@ Invoke-ScriptAnalyzer -Path . -Recurse
 34. Microsoft Learn, *DeleteFile method*. https://learn.microsoft.com/en-us/office/vba/language/reference/user-interface-help/deletefile-method
 35. Microsoft Learn, *Environment.ExpandEnvironmentVariables method*. https://learn.microsoft.com/en-us/dotnet/api/system.environment.expandenvironmentvariables
 36. Microsoft Learn, *Add-Printer* (`-ConnectionName`). https://learn.microsoft.com/en-us/powershell/module/printmanagement/add-printer
+37. Microsoft Learn, *RegWrite Method* (creates keys and values). https://learn.microsoft.com/en-us/previous-versions/windows/internet-explorer/ie-developer/scripting-articles/yfdfhz1b(v=vs.84)
