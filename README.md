@@ -78,6 +78,10 @@ The servers are scanned at the same time with PowerShell Remoting. When a server
 ### What is converted
 
 - `MapNetworkDrive`, `CreateFolder`, `CopyFile`, and the user name, computer name and domain
+- `DeleteFile`. When no file matches a pattern such as `*.tmp`, VBScript gives an error and PowerShell doesn't
+- Registry: `RegWrite` (text and `REG_DWORD`), `RegRead` and `RegDelete` of one value under `HKLM` or `HKCU`
+- Environment variables with `ExpandEnvironmentStrings`
+- Printers: `AddWindowsPrinterConnection` and `RemovePrinterConnection`
 - Text variables, such as `strPath = "\\SRV01\Shared"`. A name that didn't get a value earlier in the script goes to review
 - `If ... Then ... [ElseIf ...] [Else ...] End If`, also nested or on one line, with `FolderExists`, `FileExists`, `=` or `<>` as condition
 - Error handling: `On Error GoTo 0`, `Err.Clear` and checks such as `If Err.Number <> 0 Then`
@@ -94,7 +98,7 @@ Every VBScript statement has its own file in `Rules/`. To support a new one, add
 | Key | Contents |
 |---|---|
 | `Name` | Name of the rule |
-| `Pattern` | Regular expression for the whole statement. `VALUE` stands for an argument: text, the user or computer name, a variable, or several of these joined with `&` |
+| `Pattern` | Regular expression for the whole statement. `VALUE` stands for an argument: text, the user or computer name, an environment variable, a variable, or several of these joined with `&` |
 | `Values` | Names of the groups that hold such an argument and must be translated |
 | `Template` | The PowerShell command. `{path}` is replaced by the group named `path`. Empty when nothing has to be written |
 | `Declaration` | Optional. `$true` when the statement does nothing by itself, such as `Dim` |
@@ -173,3 +177,8 @@ Invoke-ScriptAnalyzer -Path . -Recurse
 29. Pester documentation, *Mocking*. https://pester.dev/docs/usage/mocking
 30. Microsoft Learn, *about_Preference_Variables* (`$ErrorActionPreference`). https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_preference_variables
 31. Microsoft Learn, *about_Automatic_Variables* (`$Error`). https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.core/about/about_automatic_variables
+32. Microsoft Learn, *New-ItemProperty*. https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.management/new-itemproperty
+33. Microsoft Learn, *Get-ItemPropertyValue*. https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.management/get-itempropertyvalue
+34. Microsoft Learn, *DeleteFile method*. https://learn.microsoft.com/en-us/office/vba/language/reference/user-interface-help/deletefile-method
+35. Microsoft Learn, *Environment.ExpandEnvironmentVariables method*. https://learn.microsoft.com/en-us/dotnet/api/system.environment.expandenvironmentvariables
+36. Microsoft Learn, *Add-Printer* (`-ConnectionName`). https://learn.microsoft.com/en-us/powershell/module/printmanagement/add-printer

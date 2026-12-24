@@ -55,6 +55,36 @@ Describe 'Convert-VbsLine: supported lines' {
         @{ Name = 'check on Err without .Number'
            Vbs = 'If Err = 0 Then Err.Clear'
            Expected = 'if ($Error.Count -eq 0) { $Error.Clear() }' }
+        @{ Name = 'RegWrite with text'
+           Vbs = 's.RegWrite "HKCU\Software\App\User", n.UserName'
+           Expected = 'if (-not (Test-Path -LiteralPath ''HKCU:\Software\App'')) { $null = New-Item -Path ''HKCU:\Software\App'' -Force }; $null = New-ItemProperty -LiteralPath ''HKCU:\Software\App'' -Name ''User'' -Value $env:USERNAME -PropertyType String -Force' }
+        @{ Name = 'RegWrite with a number'
+           Vbs = 's.RegWrite "HKLM\SOFTWARE\App\Count", 1, "REG_DWORD"'
+           Expected = 'if (-not (Test-Path -LiteralPath ''HKLM:\SOFTWARE\App'')) { $null = New-Item -Path ''HKLM:\SOFTWARE\App'' -Force }; $null = New-ItemProperty -LiteralPath ''HKLM:\SOFTWARE\App'' -Name ''Count'' -Value 1 -PropertyType DWord -Force' }
+        @{ Name = 'RegRead'
+           Vbs = 'strUser = s.RegRead("HKCU\Software\App\User")'
+           Expected = '$strUser = [string](Get-ItemPropertyValue -LiteralPath ''HKCU:\Software\App'' -Name ''User'')' }
+        @{ Name = 'RegDelete'
+           Vbs = 's.RegDelete "HKCU\Software\App\User"'
+           Expected = 'Remove-ItemProperty -LiteralPath ''HKCU:\Software\App'' -Name ''User''' }
+        @{ Name = 'environment variable'
+           Vbs = 'f.CreateFolder s.ExpandEnvironmentStrings("%APPDATA%") & "\App"'
+           Expected = 'New-Item -ItemType Directory -Path ([Environment]::ExpandEnvironmentVariables(''%APPDATA%'') + ''\App'')' }
+        @{ Name = 'environment variable as the whole argument'
+           Vbs = 'f.CreateFolder s.ExpandEnvironmentStrings("%APPDATA%\App")'
+           Expected = 'New-Item -ItemType Directory -Path ([Environment]::ExpandEnvironmentVariables(''%APPDATA%\App''))' }
+        @{ Name = 'DeleteFile'
+           Vbs = 'f.DeleteFile "C:\Temp\*.tmp"'
+           Expected = 'Get-Item -Path ''C:\Temp\*.tmp'' | Where-Object { -not $_.PSIsContainer } | Remove-Item' }
+        @{ Name = 'DeleteFile, also read-only files'
+           Vbs = 'f.DeleteFile "C:\Temp\a.tmp", True'
+           Expected = 'Get-Item -Path ''C:\Temp\a.tmp'' | Where-Object { -not $_.PSIsContainer } | Remove-Item -Force' }
+        @{ Name = 'AddWindowsPrinterConnection'
+           Vbs = 'n.AddWindowsPrinterConnection "\\SRV01\Printer1"'
+           Expected = 'Add-Printer -ConnectionName ''\\SRV01\Printer1''' }
+        @{ Name = 'RemovePrinterConnection'
+           Vbs = 'n.RemovePrinterConnection "\\SRV01\Printer1"'
+           Expected = 'Remove-Printer -Name ''\\SRV01\Printer1''' }
     ) {
         InModuleScope VbsMigration -Parameters @{ Vbs = $Vbs } {
             param($Vbs)
@@ -75,7 +105,11 @@ Describe 'Convert-VbsLine: lines that must go to review' {
         @{ Name = 'If with And';                  Vbs = 'If f.FileExists("C:\A") And f.FileExists("C:\B") Then f.CreateFolder "C:\C"' }
         @{ Name = 'CopyFile without overwriting'; Vbs = 'f.CopyFile "C:\A", "C:\B", False' }
         @{ Name = 'check on one error number';    Vbs = 'If Err.Number = 70 Then f.CreateFolder "C:\A"' }
-        @{ Name = 'registry';                     Vbs = 'objShell.RegWrite "HKLM\SOFTWARE\X", Now, "REG_SZ"' }
+        @{ Name = 'RegWrite with a function';     Vbs = 'objShell.RegWrite "HKLM\SOFTWARE\X", Now, "REG_SZ"' }
+        @{ Name = 'RegWrite of another type';     Vbs = 's.RegWrite "HKCU\Software\X", "%TEMP%", "REG_EXPAND_SZ"' }
+        @{ Name = 'RegDelete of a whole key';     Vbs = 's.RegDelete "HKCU\Software\App\"' }
+        @{ Name = 'DeleteFile with [ ]';          Vbs = 'f.DeleteFile "C:\Temp\file[1].txt"' }
+        @{ Name = 'environment of a process';     Vbs = 'strPath = s.Environment("PROCESS")("PATH")' }
     ) {
         InModuleScope VbsMigration -Parameters @{ Vbs = $Vbs } {
             param($Vbs)
@@ -157,7 +191,7 @@ Describe 'Convert-VbsCode: blocks' {
     }
 
     It 'marks only the unknown line inside a supported block' {
-        $results = Get-Converted 'If f.FileExists("C:\A") Then', 'f.DeleteFile "C:\A"', 'f.CreateFolder "C:\B"', 'End If'
+        $results = Get-Converted 'If f.FileExists("C:\A") Then', 'f.DeleteFolder "C:\A"', 'f.CreateFolder "C:\B"', 'End If'
         $results.NeedsReview | Should -Be @($false, $true, $false, $false)
     }
 
@@ -351,5 +385,46 @@ Describe 'Converted scripts when they run' {
         Write-VbsFile -Path $vbs -Line $code
         $null = & (Convert-VbsScript -Path $vbs -OutputPath $TestDrive -Force).OutputFile
         Test-Path -LiteralPath $folder | Should -Be $Reacts
+    }
+
+    It 'deletes files but not folders' {
+        $work = New-Item -ItemType Directory -Path (Join-Path $TestDrive 'delete')
+        $null = New-Item -ItemType Directory -Path (Join-Path $work 'folder.tmp')
+        foreach ($name in 'a.tmp', 'b.tmp', 'keep.txt') { Set-Content -LiteralPath (Join-Path $work $name) -Value 'x' }
+
+        Write-VbsFile -Path $vbs -Line "f.DeleteFile ""$(Join-Path $work '*.tmp')"""
+        & (Convert-VbsScript -Path $vbs -OutputPath $TestDrive -Force).OutputFile
+        (Get-ChildItem -LiteralPath $work).Name | Sort-Object | Should -Be @('folder.tmp', 'keep.txt')
+    }
+
+    It 'fills in an environment variable' {
+        $env:VBSMIGRATION_TEST = $folder
+        Write-VbsFile -Path $vbs -Line 'f.CreateFolder s.ExpandEnvironmentStrings("%VBSMIGRATION_TEST%")'
+        $null = & (Convert-VbsScript -Path $vbs -OutputPath $TestDrive -Force).OutputFile
+        Remove-Item -LiteralPath 'Env:VBSMIGRATION_TEST'
+        $folder | Should -Exist
+    }
+
+    It 'writes, reads and deletes registry values' -Skip:($env:OS -ne 'Windows_NT') {
+        $key = 'HKCU:\Software\VbsMigrationTest'
+        try {
+            Write-VbsFile -Path $vbs -Line @(
+                's.RegWrite "HKCU\Software\VbsMigrationTest\Sub\Old", "text"'
+                's.RegWrite "HKCU\Software\VbsMigrationTest\Sub\Number", 5, "REG_DWORD"'
+                'x = s.RegRead("HKCU\Software\VbsMigrationTest\Sub\Number")'
+                's.RegWrite "HKCU\Software\VbsMigrationTest\Sub\New", x & "!", "REG_SZ"'
+                's.RegDelete "HKCU\Software\VbsMigrationTest\Sub\Old"'
+            )
+            & (Convert-VbsScript -Path $vbs -OutputPath $TestDrive -Force).OutputFile
+
+            # Number still has to be there after New was written to the same key.
+            $values = Get-ItemProperty -LiteralPath "$key\Sub"
+            $values.Number | Should -Be 5
+            $values.New | Should -Be '5!'
+            $values.PSObject.Properties.Name | Should -Not -Contain 'Old'
+        }
+        finally {
+            Remove-Item -LiteralPath $key -Recurse -ErrorAction SilentlyContinue
+        }
     }
 }
