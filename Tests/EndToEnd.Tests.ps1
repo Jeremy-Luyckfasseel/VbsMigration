@@ -14,6 +14,13 @@ Describe 'Find-VbsUsage' {
             Should -Be @('CleanupTemp.vbs', 'CopyDefaults.vbs', 'Inventory.vbs', 'MapDrives.vbs', 'NetlogonLogon.vbs')
     }
 
+    It 'ignores a file with an extension that only starts with .vbs' {
+        # In Windows PowerShell 5.1 the filter *.vbs also returns these.
+        $folder = New-Item -ItemType Directory -Path (Join-Path $TestDrive 'extensions')
+        $null   = New-Item -ItemType File -Path (Join-Path $folder 'a.vbs'), (Join-Path $folder 'b.vbsold')
+        (Find-VbsUsage -Path $folder).Path | Split-Path -Leaf | Should -Be 'a.vbs'
+    }
+
     It 'reports a missing folder and continues with the next one' {
         $found = Find-VbsUsage -Path 'TestDrive:\missing', $samples -ErrorAction SilentlyContinue -ErrorVariable problems
         $found | Should -HaveCount 5

@@ -33,7 +33,8 @@ function Find-VbsUsage {
                 Write-Error "Folder not found: $folder"
                 continue
             }
-            Get-ChildItem -LiteralPath $folder -Filter '*.vbs' -File -Recurse | ForEach-Object {
+            # In Windows PowerShell 5.1 the filter *.vbs also returns .vbsold, so check the extension too.
+            Get-ChildItem -LiteralPath $folder -Filter '*.vbs' -File -Recurse | Where-Object Extension -EQ '.vbs' | ForEach-Object {
                 [pscustomobject]@{
                     Server   = [Environment]::MachineName
                     Source   = 'Script folder'
@@ -55,7 +56,8 @@ function Find-VbsUsage {
     if ($sources.LogonScripts) { $scans['Logon scripts'] = { Find-VbsLogonScript -Domain $config.Domain } }
     if ($sources.Folders -or $sources.ScheduledTasks) {
         $scans['Servers'] = {
-            Find-VbsOnServer -ComputerName $config.Servers -Folder $sources.Folders -ScheduledTasks:$sources.ScheduledTasks
+            Find-VbsOnServer -ComputerName $config.Servers -Folder $sources.Folders -ScheduledTasks:$sources.ScheduledTasks `
+                -ThrottleLimit $config.ThrottleLimit
         }
     }
 

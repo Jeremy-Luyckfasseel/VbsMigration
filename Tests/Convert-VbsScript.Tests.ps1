@@ -252,6 +252,18 @@ Describe 'Convert-VbsScript' {
         $result.Findings | Should -BeLike 'PSAvoidAssignmentToAutomaticVariable*'
     }
 
+    It 'gives each script only its own findings when several are converted at once' {
+        $folder = New-Item -ItemType Directory -Path (Join-Path $TestDrive 'several')
+        Set-Content -LiteralPath (Join-Path $folder '1.vbs') -Value 'f.CreateFolder "C:\A"'
+        Set-Content -LiteralPath (Join-Path $folder '2.vbs') -Value 'home = "C:\Data"', 'f.CreateFolder home'
+        Set-Content -LiteralPath (Join-Path $folder '3.vbs') -Value 'f.CreateFolder "C:\B"'
+        $results = Find-VbsUsage -Path $folder | Sort-Object -Property Path | Convert-VbsScript -OutputPath 'TestDrive:\several-out'
+        $results.Status      | Should -Be @('FullyConverted', 'ReviewNeeded', 'FullyConverted')
+        $results[0].Findings | Should -BeNullOrEmpty
+        $results[1].Findings | Should -BeLike 'PSAvoidAssignmentToAutomaticVariable*'
+        $results[2].Findings | Should -BeNullOrEmpty
+    }
+
     It 'keeps two scripts with the same name apart' {
         foreach ($folder in 'one', 'two') {
             $null = New-Item -ItemType Directory -Path (Join-Path $TestDrive $folder)

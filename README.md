@@ -109,7 +109,7 @@ Every VBScript statement has its own file in `Rules/`. To support a new one, add
 
 ## Configuration
 
-Copy `Config/VbsMigration.config.example.psd1` to `Config/VbsMigration.config.psd1` and set the domain, servers, scan sources and folders. The log is written to `LogPath`, one file per day.
+Copy `Config/VbsMigration.config.example.psd1` to `Config/VbsMigration.config.psd1` and set the domain, servers, scan sources and folders. `ThrottleLimit` is the number of servers that are scanned at the same time (32 when you leave it out). The log is written to `LogPath`, one file per day.
 
 You need administrator rights on the servers, because their files are read through the administrative share (`\\SRV01\C$`).
 
@@ -125,8 +125,8 @@ You need administrator rights on the servers, because their files are read throu
 | `Config/` | Example configuration file |
 | `Tests/` | Pester tests, run by GitHub Actions on every push |
 | `lab/` | Test lab: build script, answer file, sample VBScripts and the script that places them |
-| `docs/` | Documentation: lab setup guide and design experiments |
-| `experiments/` | Small trials behind the design choices, not part of the module |
+| `docs/` | Documentation: lab setup guide, design experiments, test results and scale test |
+| `experiments/` | Small trials behind the design choices and the scale test, not part of the module |
 
 ## Design choices
 
@@ -135,6 +135,8 @@ How the options for converting, validating and finding were compared: [docs/desi
 ## Test results
 
 The seven requirements for the basic version, and how each was tested: [docs/test-results.md](docs/test-results.md).
+
+How the module behaves with 10,000 scripts and 100 simulated servers: [docs/scale-test.md](docs/scale-test.md).
 
 ## Test lab
 
@@ -188,3 +190,7 @@ Invoke-ScriptAnalyzer -Path . -Recurse
 37. Microsoft Learn, *RegWrite Method* (creates keys and values). https://learn.microsoft.com/en-us/previous-versions/windows/internet-explorer/ie-developer/scripting-articles/yfdfhz1b(v=vs.84)
 38. Microsoft Learn, *Out-GridView* (`-PassThru`). https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.utility/out-gridview
 39. Microsoft Learn, *Remove-PSDrive* (also removes mapped network drives). https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.management/remove-psdrive
+40. R. Bode, *Mastering the (steppable) pipeline*, PowerShell Community blog, 2023. https://devblogs.microsoft.com/powershell-community/mastering-the-steppable-pipeline
+41. Microsoft Learn, *DirectoryInfo.GetFiles method* (`*.abc` also returns `.abcd`). https://learn.microsoft.com/en-us/dotnet/api/system.io.directoryinfo.getfiles
+42. IETF, *RFC 5737: IPv4 Address Blocks Reserved for Documentation*. https://www.rfc-editor.org/rfc/rfc5737
+43. Microsoft Learn, *Error message when you try to access a server locally by using its FQDN or its CNAME alias* (`DisableLoopbackCheck` and `DisableStrictNameChecking`). https://learn.microsoft.com/en-us/troubleshoot/windows-server/networking/accessing-server-locally-with-fqdn-cname-alias-denied
