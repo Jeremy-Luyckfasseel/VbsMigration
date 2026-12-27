@@ -2,7 +2,7 @@
 
 A PowerShell module that finds where VBScript is used in a Windows/Active Directory environment, inventories it, converts common patterns to PowerShell and validates the result.
 
-> Status: work in progress. `RemoveNetworkDrive` still has to be added.
+> Status: the basic version from the proposal is complete. Extras are being added.
 
 ## Why
 
@@ -79,7 +79,7 @@ The servers are scanned at the same time with PowerShell Remoting. When a server
 
 ### What is converted
 
-- `MapNetworkDrive`, `CreateFolder`, `CopyFile`, and the user name, computer name and domain
+- `MapNetworkDrive`, `RemoveNetworkDrive`, `CreateFolder`, `CopyFile`, and the user name, computer name and domain
 - `DeleteFile`. When no file matches a pattern such as `*.tmp`, VBScript gives an error and PowerShell doesn't
 - Registry: `RegWrite` (text and `REG_DWORD`), `RegRead` and `RegDelete` of one value under `HKLM` or `HKCU`
 - Environment variables with `ExpandEnvironmentStrings`
@@ -186,3 +186,4 @@ Invoke-ScriptAnalyzer -Path . -Recurse
 36. Microsoft Learn, *Add-Printer* (`-ConnectionName`). https://learn.microsoft.com/en-us/powershell/module/printmanagement/add-printer
 37. Microsoft Learn, *RegWrite Method* (creates keys and values). https://learn.microsoft.com/en-us/previous-versions/windows/internet-explorer/ie-developer/scripting-articles/yfdfhz1b(v=vs.84)
 38. Microsoft Learn, *Out-GridView* (`-PassThru`). https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.utility/out-gridview
+39. Microsoft Learn, *Remove-PSDrive* (also removes mapped network drives). https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.management/remove-psdrive
