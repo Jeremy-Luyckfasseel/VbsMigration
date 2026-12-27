@@ -2,7 +2,7 @@
 
 The proposal lists seven requirements for the basic version. This page shows how each one was tested.
 
-- **Lab:** `lab/Test-VbsLab.ps1` on DC01 (Windows Server 2025, Windows PowerShell 5.1, PSScriptAnalyzer 1.25.0), 22 December 2026. Repeated on 27 December with commit `dc284bc`, with the same result. Sections 2 and 7 are from 22 December, section 3 and the whole run from 27 December.
+- **Lab:** `lab/Test-VbsLab.ps1` on DC01 (Windows Server 2025, Windows PowerShell 5.1, PSScriptAnalyzer 1.25.0), 22 December 2026. Repeated on 27 December with commit `dc284bc`, with the same result. Sections 2 and 7 are from 22 December, section 3, the whole run and `-Select` from 27 December.
 - **Pester:** the tests in `Tests/`, run by GitHub Actions on every push in Windows PowerShell 5.1 and PowerShell 7.
 
 | # | Requirement | Tested with | Result |
@@ -83,10 +83,25 @@ ReadinessScore : 33
 Report         : C:\VbsMigration\Output\report.html
 ```
 
+## Choosing scripts with -Select
+
+Tried by hand on DC01, because the Pester tests use a stand-in for the window. The window showed all 11 places. `MapDrives.vbs` (the row of the GPO) and `CopyDefaults.vbs` were chosen, and only those two were converted:
+
+```text
+Places         : 2
+Files          : 2
+FullyConverted : 2
+ReviewNeeded   : 0
+NotConvertible : 0
+Reference      : 0
+Failed         : 0
+ReadinessScore : 100
+Report         : C:\VbsMigration\Output\report.html
+```
+
 ## Not tested yet
 
 - The converted scripts as a real logon script: started by the GPO, for a normal user such as `labuser1`.
 - Converted printer commands on a real printer. The lab has no shared printer, so the tests only compare the text.
-- The window of `Invoke-VbsMigration -Select`. The tests use a stand-in, because nobody can click there.
 
 The Pester tests also run converted scripts that create, copy and delete files, change the registry, and map and remove a network drive. For the drive, the share `C$` of the GitHub Actions computer stands in for a file server.
