@@ -41,6 +41,12 @@ function New-VbsMigrationReport {
         $intro   = "<h1>VBScript migration report</h1><p>$summary</p>" +
                    '<p>FullyConverted means that every line was recognised. It does not prove that the script behaves the same.</p>'
 
+        $score = Get-VbsReadiness -Result $results
+        if ($null -ne $score) {
+            $intro += "<p>Readiness score: $score%. This is the part of the scripts below that was fully converted. " +
+                      "Tasks from Windows itself don't count.</p>"
+        }
+
         $results | ConvertTo-Html -Title 'VBScript migration report' -Head $style -PreContent $intro |
             Set-Content -LiteralPath $htmlFile -Encoding UTF8
 

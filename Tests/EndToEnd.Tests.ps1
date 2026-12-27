@@ -60,6 +60,7 @@ Describe 'Invoke-VbsMigration' {
         $summary.ReviewNeeded   | Should -Be 2
         $summary.NotConvertible | Should -Be 1
         $summary.Failed         | Should -Be 0
+        $summary.ReadinessScore | Should -Be 40
         $summary.Report         | Should -Exist
     }
 
@@ -91,5 +92,34 @@ Describe 'Find, convert, check and report' {
         $rows | Should -HaveCount 5
         ($rows | Where-Object Path -Like '*MapDrives.vbs').Status | Should -Be 'FullyConverted'
         'TestDrive:\out\report.html' | Should -FileContentMatch 'MapDrives.vbs'
+        'TestDrive:\out\report.html' | Should -FileContentMatch 'Readiness score: 40%'
+    }
+}
+
+Describe 'Get-VbsReadiness' {
+    It 'returns <Expected> for <Name>' -ForEach @(
+        @{ Name = 'one of three scripts, rounded down'; Expected = 33;    Status = 'FullyConverted', 'ReviewNeeded', 'Reference' }
+        @{ Name = 'every script converted';             Expected = 100;   Status = 'FullyConverted', 'FullyConverted' }
+        @{ Name = 'no scripts';                         Expected = $null; Status = @() }
+    ) {
+        $number  = 0
+        $results = @($Status | ForEach-Object { [pscustomobject]@{ Source = 'Script folder'; Path = "C:\$((++$number)).vbs"; Status = $_ } })
+        InModuleScope VbsMigration -Parameters @{ Results = $results } {
+            param($Results)
+            Get-VbsReadiness -Result $Results
+        } | Should -Be $Expected
+    }
+
+    It 'counts a script once and ignores the tasks from Windows itself' {
+        $results = @(
+            [pscustomobject]@{ Source = 'Script folder';            Path = 'C:\a.vbs'; Status = 'FullyConverted' }
+            [pscustomobject]@{ Source = 'Scheduled task';           Path = 'C:\a.vbs'; Status = 'FullyConverted' }
+            [pscustomobject]@{ Source = 'Script folder';            Path = 'C:\b.vbs'; Status = 'NotConvertible' }
+            [pscustomobject]@{ Source = 'Scheduled task (Windows)'; Path = 'C:\w.vbs'; Status = 'NotConvertible' }
+        )
+        InModuleScope VbsMigration -Parameters @{ Results = $results } {
+            param($Results)
+            Get-VbsReadiness -Result $Results
+        } | Should -Be 50
     }
 }
