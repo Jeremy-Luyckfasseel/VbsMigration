@@ -38,10 +38,11 @@ ReviewNeeded   : 2
 NotConvertible : 3
 Reference      : 1
 Failed         : 0
+ReadinessScore : 33
 Report         : C:\VbsMigration\Output\report.html
 ```
 
-`Places` counts every place where VBScript was found, `Files` counts each file once. The details are in `report.html` and `report.csv`.
+`Places` counts every place where VBScript was found, `Files` counts each file once. `ReadinessScore` is the percentage of the files that was fully converted, without the scripts that belong to Windows itself (two of the eight here). It shows how far the conversion is. Before you turn VBScript off, the new scripts still have to be tested and put in place. The details are in `report.html` and `report.csv`.
 
 Add `-Select` to choose the scripts yourself. Everything that was found appears in a window. Select rows with Ctrl+click and click OK. Only those scripts are converted and end up in the report.
 

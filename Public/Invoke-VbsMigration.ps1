@@ -51,6 +51,7 @@ function Invoke-VbsMigration {
     foreach ($status in 'FullyConverted', 'ReviewNeeded', 'NotConvertible', 'Reference', 'Failed') {
         $summary[$status] = @($scripts | Where-Object Status -EQ $status).Count
     }
+    $summary['ReadinessScore'] = Get-VbsReadiness -Result $results
     $summary['Report'] = $report.FullName | Where-Object { $_ -like '*.html' }
     [pscustomobject]$summary
 }
