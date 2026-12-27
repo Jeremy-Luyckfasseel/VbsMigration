@@ -20,25 +20,17 @@ jobs:
       - uses: actions/checkout@v5
       - run: Install-Module -Name PSScriptAnalyzer -Force -Scope CurrentUser
       - run: |
-          $ErrorActionPreference='Continue'
-          "PS $($PSVersionTable.PSVersion) cpu $env:NUMBER_OF_PROCESSORS"
-          Import-Module ./VbsMigration.psd1
-          ./experiments/scale/New-ScaleTestSet.ps1 -Path C:\S500 -Count 500
-          $f = Get-ChildItem C:\S500 -File
-          & (Get-Module VbsMigration) { param($f)
-           function T($n,$b){ "{0,-40} {1,8:n0} ms" -f $n,(Measure-Command $b).TotalMilliseconds }
-           $codes = foreach($x in $f){ $VbsVariables.Clear(); (Convert-VbsCode -Line ([IO.File]::ReadAllLines($x.FullName))).Text -join "`r`n" }
-           $objs = $codes | % { [pscustomobject]@{ ScriptDefinition=$_ } }
-           $null = Invoke-ScriptAnalyzer -ScriptDefinition 'Get-Item a'
-           foreach($k in 1,2){
-           T 'PSSA per script' { foreach($c in $codes){ $null=Invoke-ScriptAnalyzer -ScriptDefinition $c } }
-           T 'PSSA one pipeline' { $null = $objs | Invoke-ScriptAnalyzer }
-           T 'PSSA steppable' { $sp = { Invoke-ScriptAnalyzer }.GetSteppablePipeline(); $sp.Begin($true); foreach($c in $objs){ $null = $sp.Process($c) }; $null=$sp.End() }
-           }
-           T 'import-less: Get-Command x500' { foreach($c in $codes){ $null = Get-Command Invoke-ScriptAnalyzer } }
-           function O($c){ [pscustomobject]@{ ScriptDefinition=$c } }
-           $bad = "`$input = 'a'`r`ngci C:\"
-           $sp = { Invoke-ScriptAnalyzer }.GetSteppablePipeline(); $sp.Begin($true)
-           $a=@($sp.Process((O $bad))); $b=@($sp.Process((O 'Get-Item C:\'))); $c=@($sp.Process((O $bad))); $d=@($sp.Process((O 'if ('))); $e=@($sp.End())
-           "steppable results: $($a.Count) $($b.Count) $($c.Count) $($d.Count) end $($e.Count): $($a.RuleName) | $($d.Severity)"
-          } $f 2>&1 | select -first 60
+          "PS $($PSVersionTable.PSVersion) cpu $env:NUMBER_OF_PROCESSORS memory $([math]::Round((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory/1GB)) GB"
+          git fetch -q --depth 1 origin f1ab64f89cc56ccedd927c29116ae1c5514c429d | Out-Null
+          git worktree add ../old FETCH_HEAD | Out-Null
+          $m = './experiments/scale/Measure-VbsScale.ps1'
+          function Csv($n) { Get-Content C:\w\output-1000\report.csv | Set-Content "C:\csv-$n.txt" }
+          foreach ($round in 1,2) {
+            '--- old'; & $m -ModulePath ../old -WorkPath C:\w -ScriptCount 100,1000 | Format-Table -AutoSize | Out-String -Width 160; Csv old
+            '--- new'; & $m -WorkPath C:\w -ScriptCount 100,1000 | Format-Table -AutoSize | Out-String -Width 160; Csv new
+            "same report.csv: $((Get-FileHash C:\csv-old.txt).Hash -eq (Get-FileHash C:\csv-new.txt).Hash)"
+          }
+          ./experiments/scale/Initialize-SimulatedServer.ps1 -Count 100 -DeadCount 40
+          '--- new 10000'; & $m -WorkPath C:\w -ScriptCount 10000 -ServerCount 1,10,50,100 -DeadCount 40 | Format-Table -AutoSize | Out-String -Width 160
+          '--- old 10000'; & $m -ModulePath ../old -WorkPath C:\w -ScriptCount 10000 -ServerCount 1,100 -DeadCount 40 | Format-Table -AutoSize | Out-String -Width 160
+          '--- new, throttle 32'; & $m -WorkPath C:\w -ScriptCount 10 -ServerCount 1,10,50,100 -ScriptsPerServer 10 -DeadCount 40 -ThrottleLimit 32 | Format-Table -AutoSize | Out-String -Width 160

@@ -55,7 +55,8 @@ function Find-VbsUsage {
     if ($sources.LogonScripts) { $scans['Logon scripts'] = { Find-VbsLogonScript -Domain $config.Domain } }
     if ($sources.Folders -or $sources.ScheduledTasks) {
         $scans['Servers'] = {
-            Find-VbsOnServer -ComputerName $config.Servers -Folder $sources.Folders -ScheduledTasks:$sources.ScheduledTasks
+            Find-VbsOnServer -ComputerName $config.Servers -Folder $sources.Folders -ScheduledTasks:$sources.ScheduledTasks `
+                -ThrottleLimit $config.ThrottleLimit
         }
     }
 

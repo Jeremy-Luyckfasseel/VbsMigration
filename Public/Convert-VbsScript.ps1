@@ -52,7 +52,14 @@ function Convert-VbsScript {
         [switch]$Force
     )
 
-    begin { $done = @{} }     # results per file, because the same script can be found in several places
+    begin {
+        $done = @{}     # results per file, because the same script can be found in several places
+
+        # Starting PSScriptAnalyzer takes longer than checking a script. A steppable pipeline starts it once (Begin),
+        # checks one script at a time (Process, in Convert-VbsFile) and stops it after the last one (End).
+        $analyzer = { Invoke-ScriptAnalyzer -ErrorAction Stop }.GetSteppablePipeline()
+        $analyzer.Begin($true)     # $true: the scripts come in one by one, as from a pipeline
+    }
 
     process {
         if (-not $done.ContainsKey($Path)) {
@@ -60,7 +67,7 @@ function Convert-VbsScript {
                 Status = 'Failed'; ReviewLines = 0; Warning = ''; Findings = ''; OutputFile = $null
             }
             try {
-                $done[$Path] = Convert-VbsFile -Path $Path -OutputPath $OutputPath -Force:$Force
+                $done[$Path] = Convert-VbsFile -Path $Path -OutputPath $OutputPath -Analyzer $analyzer -Force:$Force
             }
             catch {
                 # Report the problem and continue with the next script from the pipeline.
@@ -82,4 +89,6 @@ function Convert-VbsScript {
             OutputFile  = $done[$Path].OutputFile
         }
     }
+
+    end { $analyzer.End() }
 }

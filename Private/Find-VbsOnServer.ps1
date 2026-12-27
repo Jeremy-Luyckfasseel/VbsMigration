@@ -11,7 +11,10 @@ function Find-VbsOnServer {
 
         [string[]]$Folder,
 
-        [switch]$ScheduledTasks
+        [switch]$ScheduledTasks,
+
+        # How many servers at the same time. 0 is the default of Invoke-Command: 32.
+        [int]$ThrottleLimit
     )
 
     # This block runs on each server. It only collects text; the findings are made afterwards on this computer.
@@ -41,10 +44,10 @@ function Find-VbsOnServer {
         }
     }
 
-    # With several computer names, Invoke-Command runs the block on all of them in parallel.
+    # With several computer names, Invoke-Command runs the block on them in parallel, at most $ThrottleLimit at a time.
     # An error on one server doesn't stop the others; the errors are collected in $problems.
     $results = @(Invoke-Command -ComputerName $ComputerName -ScriptBlock $scan -ArgumentList $Folder, $ScheduledTasks.IsPresent `
-            -ErrorAction SilentlyContinue -ErrorVariable problems)
+            -ThrottleLimit $ThrottleLimit -ErrorAction SilentlyContinue -ErrorVariable problems)
 
     foreach ($problem in $problems) { Write-VbsLog -Level WARNING -Message "Server scan: $problem" }
 

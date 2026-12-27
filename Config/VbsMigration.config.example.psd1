@@ -6,6 +6,9 @@
     # Servers to scan in parallel with PowerShell Remoting.
     Servers     = @('DC01', 'SRV01')
 
+    # How many servers are scanned at the same time. A server that is switched off keeps its place for about 20 seconds.
+    ThrottleLimit = 64
+
     # Where to look for VBScript.
     ScanSources = @{
         Sysvol         = $true                       # files in SYSVOL and NETLOGON

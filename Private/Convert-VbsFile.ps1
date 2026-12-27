@@ -12,6 +12,10 @@ function Convert-VbsFile {
         [Parameter(Mandatory)]
         [string]$OutputPath,
 
+        # PSScriptAnalyzer, already started by Convert-VbsScript
+        [Parameter(Mandatory)]
+        [System.Management.Automation.SteppablePipeline]$Analyzer,
+
         [switch]$Force
     )
 
@@ -31,7 +35,7 @@ function Convert-VbsFile {
     $reviewCount = @($results | Where-Object NeedsReview).Count
     $warnings    = @($results.Warning | Where-Object { $_ } | Select-Object -Unique)
 
-    $findings = @(if ($hasAction) { Invoke-ScriptAnalyzer -ScriptDefinition $code -ErrorAction Stop })
+    $findings = @(if ($hasAction) { $Analyzer.Process([pscustomobject]@{ ScriptDefinition = $code }) })
     $errors   = @($findings | Where-Object { $_.Severity -in 'Error', 'ParseError' })
 
     $status = if (-not $hasAction) { 'NotConvertible' }
