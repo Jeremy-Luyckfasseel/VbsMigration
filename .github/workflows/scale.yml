@@ -1,0 +1,66 @@
+name: Scale test
+
+on:
+  workflow_dispatch:
+  push:
+    paths: ['experiments/scale/**', '.github/workflows/scale.yml']
+
+jobs:
+  scale:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        shell: [powershell, pwsh]
+    defaults:
+      run:
+        shell: ${{ matrix.shell }}
+    steps:
+      - uses: actions/checkout@v5
+      - run: Install-Module -Name PSScriptAnalyzer -Force -Scope CurrentUser
+      - run: |
+          $ErrorActionPreference='Continue'
+          "PS $($PSVersionTable.PSVersion) cpu $env:NUMBER_OF_PROCESSORS"
+          Import-Module ./VbsMigration.psd1
+          $s = Get-ChildItem lab/samples -Filter *.vbs | % { ,([IO.File]::ReadAllText($_.FullName)) }
+          $N=500
+          $null = New-Item -ItemType Directory C:\Scripts -Force
+          for($i=1;$i -le $N;$i++){ [IO.File]::WriteAllText("C:\Scripts\s$i.vbs", "' Script $i`r`n" + $s[$i % $s.Count].Replace('SRV01',"SRV$i").Replace('Legacy',"Legacy$i")) }
+          "find    {0:n2}" -f (Measure-Command { $script:f = Find-VbsUsage -Path C:\Scripts }).TotalSeconds
+          "convert {0:n2}" -f (Measure-Command { $script:c = @($f | Convert-VbsScript -OutputPath C:\out) }).TotalSeconds
+          "report  {0:n2}" -f (Measure-Command { $c | New-VbsMigrationReport -OutputPath C:\out }).TotalSeconds
+          $m = Get-Module VbsMigration
+          & $m { param($f)
+           $script:VbsLogPath='C:\log'
+           $all = $f.Path | % { ,[IO.File]::ReadAllLines($_) }
+           $codes=[System.Collections.Generic.List[string]]::new()
+           "Convert-VbsCode {0:n0} ms" -f (Measure-Command { foreach($l in $all){ $VbsVariables.Clear(); $r=@(Convert-VbsCode -Line $l); $codes.Add(($r.Text -join "`r`n")) } }).TotalMilliseconds
+           "PSSA {0:n0} ms" -f (Measure-Command { foreach($c in $codes){ $null=Invoke-ScriptAnalyzer -ScriptDefinition $c } }).TotalMilliseconds
+           "PSSA sevError {0:n0} ms" -f (Measure-Command { foreach($c in $codes){ $null=Invoke-ScriptAnalyzer -ScriptDefinition $c -Severity Error } }).TotalMilliseconds
+           "log {0:n0} ms" -f (Measure-Command { foreach($c in $codes){ Write-VbsLog 'Convert abc: FullyConverted, 0 line(s) to review' } }).TotalMilliseconds
+           "getitem+dir {0:n0} ms" -f (Measure-Command { foreach($x in $f){ $q=Get-Item -LiteralPath $x.Path; $null=New-Item -ItemType Directory -Path "C:\o2\a" -Force;  $null=Test-Path "C:\o2\a" } }).TotalMilliseconds
+           $rules = foreach($r in $VbsRules){ [regex]::new("^\s*$($r.Pattern.Replace('VALUE',$VbsValue))\s*(?:'.*)?$",'IgnoreCase') }
+           $lines=@($all | % { $_ })
+           "rules string built {0:n0} ms" -f (Measure-Command { foreach($l in $lines){ foreach($r in $VbsRules){ $p=$r.Pattern.Replace('VALUE',$VbsValue); $null = $l -match "^\s*$p\s*(?:'.*)?$" } } }).TotalMilliseconds
+           "rules precompiled {0:n0} ms" -f (Measure-Command { foreach($l in $lines){ foreach($r in $rules){ $null = $r.IsMatch($l) } } }).TotalMilliseconds
+          } $f
+          # simulated servers
+          Get-ChildItem C:\Scripts | Select -Skip 20 | Remove-Item
+          ./experiments/scale/Initialize-SimulatedServer.ps1 -Count 100 -DeadCount 10
+          "names: " + (Measure-Command { $script:r = Invoke-Command SIM001,SIM002 { $env:COMPUTERNAME; whoami } -ErrorVariable e; $r; $e }).TotalSeconds
+          $r
+          "unc: $(Test-Path \\SIM001\C$\Scripts)  $((Get-ChildItem \\SIM050\C$\Scripts).Count)"
+          $wr = { param($names) & (Get-Module VbsMigration) { param($n) Find-VbsOnServer -ComputerName $n -Folder C:\Scripts -ScheduledTasks } $names }
+          foreach($n in 1,10,50,100){ $names = 1..$n | % { 'SIM{0:000}' -f $_ }
+           $t = Measure-Command { $script:x = @(& $wr $names) }
+           "servers $n : {0:n1} s, findings {1}, servers {2}" -f $t.TotalSeconds, $x.Count, @($x.Server | select -Unique).Count }
+          $t = Measure-Command { $script:x = @(& $wr (@('DEAD01')+ (1..10 | % { 'SIM{0:000}' -f $_ }))) }
+          "1 dead + 10: {0:n1} s findings {1}" -f $t.TotalSeconds, $x.Count
+          $so = New-PSSessionOption -OpenTimeout 10000
+          $t = Measure-Command { Invoke-Command DEAD02 { 1 } -SessionOption $so -EA 0 -EV e2 }
+          "dead opentimeout 10s: {0:n1} $e2" -f $t.TotalSeconds
+          $so = New-PSSessionOption -OpenTimeout 10000 -MaxConnectionRetryCount 0
+          $t = Measure-Command { Invoke-Command DEAD03 { 1 } -SessionOption $so -EA 0 -EV e2 }
+          "dead opentimeout 10s retry 0: {0:n1} $e2" -f $t.TotalSeconds
+          Get-Content C:\log\*.log | select -Last 15
