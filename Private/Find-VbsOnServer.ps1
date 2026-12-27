@@ -23,7 +23,8 @@ function Find-VbsOnServer {
 
         $start   = [datetime]::UtcNow
         $folders = @($Folder | Where-Object { Test-Path -LiteralPath $_ })
-        # -Filter lets Windows skip all other files, which is much faster than looking at every file in PowerShell.
+        # -Filter lets Windows skip the other files, which is faster than checking every file in PowerShell.
+        # In Windows PowerShell 5.1 the filter *.vbs also returns .vbsold, so the extension is checked again below.
         $files   = @(if ($folders) {
             foreach ($type in '*.vbs', '*.cmd', '*.bat', '*.ps1') {
                 Get-ChildItem -LiteralPath $folders -Filter $type -Recurse -File

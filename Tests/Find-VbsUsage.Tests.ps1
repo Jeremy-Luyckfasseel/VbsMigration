@@ -84,6 +84,16 @@ Describe 'Find-VbsOnServer' {
         $tasks[1].Source | Should -Be 'Scheduled task (Windows)'
     }
 
+    It 'ignores a file with an extension that only starts with .vbs or .cmd' {
+        $folder = New-Item -ItemType Directory -Path (Join-Path $TestDrive 'extensions')
+        'a.vbs', 'b.vbsold', 'c.cmdold' | ForEach-Object { Set-Content -LiteralPath (Join-Path $folder $_) -Value 'a.vbs' }
+        $found = InModuleScope VbsMigration -Parameters @{ Folder = $folder.FullName } {
+            param($Folder)
+            Find-VbsOnServer -ComputerName @('SRV01') -Folder $Folder
+        }
+        $found.Path | Should -BeLike '*a.vbs'
+    }
+
     It 'reports an unreachable server and still scans the others' {
         $found = InModuleScope VbsMigration -Parameters @{ Folder = $samples } {
             param($Folder)
@@ -142,6 +152,7 @@ Describe 'Find-VbsUsage with a configuration file' {
 @{
     Domain      = 'lab.local'
     Servers     = @('SRV01')
+    ThrottleLimit = 5
     ScanSources = @{ Sysvol = `$true; LogonScripts = `$false; ScheduledTasks = `$false; Folders = @('C:\Scripts') }
     OutputPath  = '$TestDrive'
     LogPath     = '$logs'
@@ -160,6 +171,10 @@ Describe 'Find-VbsUsage with a configuration file' {
 
     It 'skips a source that is switched off' {
         Should -Invoke -ModuleName VbsMigration Find-VbsLogonScript -Times 0 -Scope Describe
+    }
+
+    It 'scans as many servers at the same time as the configuration file says' {
+        Should -Invoke -ModuleName VbsMigration Find-VbsOnServer -Times 1 -Exactly -Scope Describe -ParameterFilter { $ThrottleLimit -eq 5 }
     }
 
     It 'writes the result and the problem to the log' {
