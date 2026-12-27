@@ -2,14 +2,14 @@
 
 The proposal lists seven requirements for the basic version. This page shows how each one was tested.
 
-- **Lab:** `lab/Test-VbsLab.ps1` on DC01 (Windows Server 2025, Windows PowerShell 5.1, PSScriptAnalyzer 1.25.0), 22 December 2026.
+- **Lab:** `lab/Test-VbsLab.ps1` on DC01 (Windows Server 2025, Windows PowerShell 5.1, PSScriptAnalyzer 1.25.0), 22 December 2026. Repeated on 27 December with commit `dc284bc`, with the same result. Sections 2 and 7 are from 22 December, section 3 and the whole run from 27 December.
 - **Pester:** the tests in `Tests/`, run by GitHub Actions on every push in Windows PowerShell 5.1 and PowerShell 7.
 
 | # | Requirement | Tested with | Result |
 |---|---|---|---|
 | 1 | Finds every VBScript reference placed on DC01 and SRV01 | Lab, compared with `lab/expected-findings.csv` | 7 of 7 found, with the right status |
 | 2 | Continues when a server can't be reached, and reports it | Lab, with a server that doesn't exist; Pester | Error and log line for `SRV99`, same findings for the other servers |
-| 3 | Converts sample scripts with only supported code | Pester | Passed for the statements in the README |
+| 3 | Converts sample scripts with only supported code | Pester; two converted scripts run in the lab | Passed for the statements in the README, see below |
 | 4 | Marks every unsupported line, and never calls such a script fully converted | Pester | Passed, also for loops, functions and `If` blocks with an unknown condition |
 | 5 | Leaves the original scripts unchanged | Lab and Pester, hash before and after | 8 of 8 files unchanged |
 | 6 | Fully converted scripts have no PSScriptAnalyzer errors; review scripts are blocked | Pester; the converter checks every script itself | Passed |
@@ -38,6 +38,26 @@ It also found the two logon scripts as files in SYSVOL, and on both servers a ta
 12:43:25.114 [ERROR] SRV99: not scanned
 ```
 
+## 3. Converted scripts run in the lab
+
+The two scripts with the status `FullyConverted` were run in Windows PowerShell 5.1 as `LAB\Administrator`.
+
+| Script | Run on | Result |
+|---|---|---|
+| `CopyDefaults.ps1` | SRV01 | Created `C:\Scripts\Legacy\app-SRV01.ini`, with the same content as `app.ini` |
+| `MapDrives.ps1` | DC01 | Mapped H: and S:, and created `H:\Documents` |
+
+The mapped drives, from `Win32_LogicalDisk`:
+
+```text
+H: = \\SRV01\Home\Administrator
+S: = \\SRV01\Shared
+```
+
+`Administrator` had no home folder in the lab, so `C:\Shares\Home\Administrator` was created on SRV01 first. The drives were removed after the test.
+
+One difference: `MapDrives.ps1` also prints the new drives and the new folder. The VBScript prints nothing.
+
 ## 7. Parallel scan
 
 ```text
@@ -47,6 +67,26 @@ It also found the two logon scripts as files in SYSVOL, and on both servers a ta
 
 SRV01 started 7 milliseconds before DC01 and was still busy when DC01 finished.
 
+## The whole run with one command
+
+`Invoke-VbsMigration` with the example configuration took 6.3 seconds in the lab:
+
+```text
+Places         : 11
+Files          : 8
+FullyConverted : 2
+ReviewNeeded   : 2
+NotConvertible : 3
+Reference      : 1
+Failed         : 0
+ReadinessScore : 33
+Report         : C:\VbsMigration\Output\report.html
+```
+
 ## Not tested yet
 
-- The converted scripts were not run in the lab. The Pester tests do run converted scripts that create, copy and delete files, change the registry, and map and remove a network drive. For the drive, the share `C$` of the GitHub Actions computer stands in for a file server.
+- The converted scripts as a real logon script: started by the GPO, for a normal user such as `labuser1`.
+- Converted printer commands on a real printer. The lab has no shared printer, so the tests only compare the text.
+- The window of `Invoke-VbsMigration -Select`. The tests use a stand-in, because nobody can click there.
+
+The Pester tests also run converted scripts that create, copy and delete files, change the registry, and map and remove a network drive. For the drive, the share `C$` of the GitHub Actions computer stands in for a file server.
