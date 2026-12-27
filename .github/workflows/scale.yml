@@ -25,41 +25,20 @@ jobs:
           Import-Module ./VbsMigration.psd1
           ./experiments/scale/New-ScaleTestSet.ps1 -Path C:\S500 -Count 500
           $f = Get-ChildItem C:\S500 -File
-          function T($n,$b){ $script:o=$null; $t=(Measure-Command { $script:o = & $b }).TotalMilliseconds; "{0,-40} {1,8:n0} ms" -f $n,$t }
-          & (Get-Module VbsMigration) { param($f,$T)
+          & (Get-Module VbsMigration) { param($f)
            function T($n,$b){ "{0,-40} {1,8:n0} ms" -f $n,(Measure-Command $b).TotalMilliseconds }
            $codes = foreach($x in $f){ $VbsVariables.Clear(); (Convert-VbsCode -Line ([IO.File]::ReadAllLines($x.FullName))).Text -join "`r`n" }
-           $bad = "`$input = 'a'`r`ngci C:\"
+           $objs = $codes | % { [pscustomobject]@{ ScriptDefinition=$_ } }
            $null = Invoke-ScriptAnalyzer -ScriptDefinition 'Get-Item a'
+           foreach($k in 1,2){
            T 'PSSA per script' { foreach($c in $codes){ $null=Invoke-ScriptAnalyzer -ScriptDefinition $c } }
-           T 'PSSA one pipeline' { $null = $codes | Invoke-ScriptAnalyzer }
-           T 'PSSA steppable' { $sp = { Invoke-ScriptAnalyzer }.GetSteppablePipeline(); $sp.Begin($true); foreach($c in $codes){ $null = $sp.Process($c) }; $null=$sp.End() }
-           T 'PSSA 1 rule' { foreach($c in $codes){ $null=Invoke-ScriptAnalyzer -ScriptDefinition $c -IncludeRule PSAvoidUsingInvokeExpression } }
+           T 'PSSA one pipeline' { $null = $objs | Invoke-ScriptAnalyzer }
+           T 'PSSA steppable' { $sp = { Invoke-ScriptAnalyzer }.GetSteppablePipeline(); $sp.Begin($true); foreach($c in $objs){ $null = $sp.Process($c) }; $null=$sp.End() }
+           }
+           T 'import-less: Get-Command x500' { foreach($c in $codes){ $null = Get-Command Invoke-ScriptAnalyzer } }
+           function O($c){ [pscustomobject]@{ ScriptDefinition=$c } }
+           $bad = "`$input = 'a'`r`ngci C:\"
            $sp = { Invoke-ScriptAnalyzer }.GetSteppablePipeline(); $sp.Begin($true)
-           $a=@($sp.Process($bad)); $b=@($sp.Process('Get-Item C:\')); $c=@($sp.Process($bad)); $d=@($sp.Process('if (')); $e=@($sp.End())
+           $a=@($sp.Process((O $bad))); $b=@($sp.Process((O 'Get-Item C:\'))); $c=@($sp.Process((O $bad))); $d=@($sp.Process((O 'if ('))); $e=@($sp.End())
            "steppable results: $($a.Count) $($b.Count) $($c.Count) $($d.Count) end $($e.Count): $($a.RuleName) | $($d.Severity)"
-           "per call results: $(@(Invoke-ScriptAnalyzer -ScriptDefinition $bad).RuleName)"
-           [IO.Directory]::CreateDirectory('C:\S500\out') | Out-Null
-           $i=0; foreach($c in $codes){ [IO.File]::WriteAllText("C:\S500\out\$((++$i)).ps1",$c) }
-           T 'PSSA -Path folder' { $null = Invoke-ScriptAnalyzer -Path C:\S500\out }
-          } $f
-          # many files
-          $null = New-Item -ItemType Directory C:\Many -Force
-          foreach($d in 1..100){ $null=[IO.Directory]::CreateDirectory("C:\Many\$d"); foreach($i in 1..300){ [IO.File]::WriteAllText("C:\Many\$d\f$i.txt",'') } }
-          ./experiments/scale/New-ScaleTestSet.ps1 -Path C:\Many\s -Count 200
-          foreach($r in 1,2){
-          T 'gci -Recurse -File 30k' { Get-ChildItem -LiteralPath C:\Many -Recurse -File }
-          T 'current: two Where-Object' { $files=@(Get-ChildItem -LiteralPath C:\Many -Recurse -File); @($files | Where-Object Extension -EQ '.vbs' | ForEach-Object FullName); @($files | Where-Object Extension -In '.cmd','.bat','.ps1') }
-          T '-Path -Include' { Get-ChildItem -Path C:\Many -Recurse -File -Include *.vbs,*.cmd,*.bat,*.ps1 }
-          T '4 x -Filter' { foreach($x in '*.vbs','*.cmd','*.bat','*.ps1'){ Get-ChildItem -LiteralPath C:\Many -Recurse -File -Filter $x } }
-          }
-          T 'Get-ScheduledTask' { Get-ScheduledTask }
-          "tasks $($o.Count)"
-          T 'task loop' { foreach ($task in $o) { foreach ($action in $task.Actions | Where-Object { "$($_.Execute) $($_.Arguments)" -match '\.vbs\b' }) { $task } } }
-          T 'Get-ScheduledTask 2' { Get-ScheduledTask }
-          ./experiments/scale/Initialize-SimulatedServer.ps1 -Count 10 -DeadCount 40
-          $dead = 1..40 | % { 'DEAD{0:00}' -f $_ }
-          T '40 dead, default throttle' { Invoke-Command $dead { 1 } -EA 0 -EV e }
-          "errors $($e.Count)"
-          T '40 dead, throttle 64' { Invoke-Command $dead { 1 } -ThrottleLimit 64 -EA 0 -EV e }
-          "errors $($e.Count)"
+          } $f 2>&1 | select -first 60
