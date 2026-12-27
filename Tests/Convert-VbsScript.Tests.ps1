@@ -22,6 +22,9 @@ Describe 'Convert-VbsLine: supported lines' {
         @{ Name = 'MapNetworkDrive'
            Vbs = 'objNetwork.MapNetworkDrive "S:", "\\SRV01\Shared"'
            Expected = 'New-PSDrive -Name S -PSProvider FileSystem -Root ''\\SRV01\Shared'' -Persist -Scope Global' }
+        @{ Name = 'RemoveNetworkDrive'
+           Vbs = 'objNetwork.RemoveNetworkDrive "P:"'
+           Expected = 'Remove-PSDrive -Name P' }
         @{ Name = 'lower case, other spacing and a joined value'
            Vbs = '  net.mapnetworkdrive   "S:"  ,"\\SRV01\"&net.computername'
            Expected = 'New-PSDrive -Name S -PSProvider FileSystem -Root (''\\SRV01\'' + $env:COMPUTERNAME) -Persist -Scope Global' }
@@ -96,6 +99,7 @@ Describe 'Convert-VbsLine: supported lines' {
 Describe 'Convert-VbsLine: lines that must go to review' {
     It '<Name>' -ForEach @(
         @{ Name = 'extra arguments';              Vbs = 'n.MapNetworkDrive "S:", "\\SRV01\Shared", False, "user", "pw"' }
+        @{ Name = 'removing a drive by force';    Vbs = 'n.RemoveNetworkDrive "P:", True' }
         @{ Name = 'function call in the path';    Vbs = 'n.MapNetworkDrive "S:", "\\SRV01\" & UCase(strName)' }
         @{ Name = 'unknown name in the path';     Vbs = 'n.MapNetworkDrive "S:", "\\SRV01\" & Date' }
         @{ Name = 'two statements on one line';   Vbs = 'f.CreateFolder "C:\A" : f.CreateFolder "C:\B"' }
@@ -403,6 +407,24 @@ Describe 'Converted scripts when they run' {
         $null = & (Convert-VbsScript -Path $vbs -OutputPath $TestDrive -Force).OutputFile
         Remove-Item -LiteralPath 'Env:VBSMIGRATION_TEST'
         $folder | Should -Exist
+    }
+
+    # Only on GitHub Actions, so it never touches a drive Y: that someone really uses.
+    # C$ of the same computer stands in for a file server.
+    It 'maps a network drive and removes it again' -Skip:(-not $env:GITHUB_ACTIONS) {
+        try {
+            Write-VbsFile -Path $vbs -Line 'n.MapNetworkDrive "Y:", "\\localhost\C$"'
+            $null = & (Convert-VbsScript -Path $vbs -OutputPath $TestDrive -Force).OutputFile
+            Get-CimInstance -ClassName Win32_LogicalDisk -Filter "DeviceID='Y:'" |
+                Select-Object -ExpandProperty ProviderName | Should -Be '\\localhost\C$'
+
+            Write-VbsFile -Path $vbs -Line 'n.RemoveNetworkDrive "Y:"'
+            & (Convert-VbsScript -Path $vbs -OutputPath $TestDrive -Force).OutputFile
+            Get-CimInstance -ClassName Win32_LogicalDisk -Filter "DeviceID='Y:'" | Should -BeNullOrEmpty
+        }
+        finally {
+            Remove-PSDrive -Name Y -ErrorAction SilentlyContinue
+        }
     }
 
     It 'writes, reads and deletes registry values' -Skip:($env:OS -ne 'Windows_NT') {
