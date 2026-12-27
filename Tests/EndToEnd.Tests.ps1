@@ -62,6 +62,23 @@ Describe 'Invoke-VbsMigration' {
         $summary.Failed         | Should -Be 0
         $summary.Report         | Should -Exist
     }
+
+    It 'converts only the scripts that were chosen with -Select' {
+        # The mock runs once for every row, and "chooses" the rows with MapDrives.vbs.
+        Mock -ModuleName VbsMigration Out-GridView { $InputObject | Where-Object Path -Like '*MapDrives.vbs' }
+        $summary = Invoke-VbsMigration -ConfigPath $config -Select -Force
+        $summary.Places | Should -Be 2
+        $summary.Files  | Should -Be 1
+        (Import-Csv -LiteralPath (Join-Path $output 'report.csv')).Path | Should -BeLike '*MapDrives.vbs'
+    }
+
+    It 'converts nothing when the window is cancelled' {
+        Mock -ModuleName VbsMigration Out-GridView { }
+        Mock -ModuleName VbsMigration Convert-VbsFile { }
+        $summary = Invoke-VbsMigration -ConfigPath $config -Select -WarningAction SilentlyContinue
+        $summary.Files | Should -Be 0
+        Should -Not -Invoke -ModuleName VbsMigration Convert-VbsFile
+    }
 }
 
 Describe 'Find, convert, check and report' {

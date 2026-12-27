@@ -43,6 +43,8 @@ Report         : C:\VbsMigration\Output\report.html
 
 `Places` counts every place where VBScript was found, `Files` counts each file once. The details are in `report.html` and `report.csv`.
 
+Add `-Select` to choose the scripts yourself. Everything that was found appears in a window. Select rows with Ctrl+click and click OK. Only those scripts are converted and end up in the report.
+
 The steps can also be used one by one, for example to convert only a part of what was found:
 
 ```powershell
@@ -183,3 +185,4 @@ Invoke-ScriptAnalyzer -Path . -Recurse
 35. Microsoft Learn, *Environment.ExpandEnvironmentVariables method*. https://learn.microsoft.com/en-us/dotnet/api/system.environment.expandenvironmentvariables
 36. Microsoft Learn, *Add-Printer* (`-ConnectionName`). https://learn.microsoft.com/en-us/powershell/module/printmanagement/add-printer
 37. Microsoft Learn, *RegWrite Method* (creates keys and values). https://learn.microsoft.com/en-us/previous-versions/windows/internet-explorer/ie-developer/scripting-articles/yfdfhz1b(v=vs.84)
+38. Microsoft Learn, *Out-GridView* (`-PassThru`). https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.utility/out-gridview

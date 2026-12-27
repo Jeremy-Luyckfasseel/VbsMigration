@@ -8,6 +8,9 @@ function Invoke-VbsMigration {
         Nothing is changed on the servers.
     .PARAMETER ConfigPath
         Configuration file, see Config\VbsMigration.config.example.psd1.
+    .PARAMETER Select
+        Show everything that was found in a window (Out-GridView) and continue with the chosen rows only. The report
+        and the summary then contain only those. Needs a desktop, so don't use it in a scheduled task.
     .PARAMETER Force
         Overwrite the converted scripts of an earlier run, including changes someone made in them.
     .EXAMPLE
@@ -15,6 +18,9 @@ function Invoke-VbsMigration {
     .EXAMPLE
         Invoke-VbsMigration -ConfigPath .\Config\VbsMigration.config.psd1 -WhatIf
         Only shows what would be written.
+    .EXAMPLE
+        Invoke-VbsMigration -ConfigPath .\Config\VbsMigration.config.psd1 -Select
+        Choose with Ctrl+click which scripts are converted, then click OK.
     #>
     [Diagnostics.CodeAnalysis.SuppressMessageAttribute('PSShouldProcess', '', Justification = 'The commands it calls use ShouldProcess; -WhatIf and -Confirm are passed on to them')]
     [CmdletBinding(SupportsShouldProcess)]
@@ -23,11 +29,19 @@ function Invoke-VbsMigration {
         [Parameter(Mandatory)]
         [string]$ConfigPath,
 
+        [switch]$Select,
+
         [switch]$Force
     )
 
     $config  = Import-VbsConfig -Path $ConfigPath
-    $results = @(Find-VbsUsage -ConfigPath $ConfigPath | Convert-VbsScript -OutputPath $config.OutputPath -Force:$Force)
+    $found   = Find-VbsUsage -ConfigPath $ConfigPath
+    if ($Select) {
+        # -PassThru returns the chosen rows, or nothing when the user clicks Cancel.
+        $found = $found | Out-GridView -Title 'Choose the scripts to convert' -PassThru
+    }
+
+    $results = @($found | Convert-VbsScript -OutputPath $config.OutputPath -Force:$Force)
     $report  = $results | New-VbsMigrationReport -OutputPath $config.OutputPath
 
     # One script can be found in several places. Count it once.
