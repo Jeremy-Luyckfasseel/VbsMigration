@@ -11,15 +11,17 @@
 .PARAMETER ServerCount
     Numbers of simulated servers to search.
 .PARAMETER ScriptsPerServer
-    Number of scripts in C:\Scripts on every simulated server.
+    Number of scripts on every simulated server.
 .PARAMETER DeadCount
     Number of servers that don't answer, for one extra search.
+.PARAMETER OtherFiles
+    Number of files that are not scripts, for one extra search of one server.
 .PARAMETER ThrottleLimit
     Number of servers that are searched at the same time.
 .PARAMETER ModulePath
     Folder of the module, to measure another version of it.
 .PARAMETER WorkPath
-    Folder for the test files. It is emptied first.
+    Where to make the folder VbsScale with all test files. A VbsScale folder of an earlier test is deleted first.
 .EXAMPLE
     .\Measure-VbsScale.ps1 -ScriptCount 100, 1000
 .EXAMPLE
@@ -31,15 +33,17 @@ param(
     [int[]]$ServerCount = @(),
     [int]$ScriptsPerServer = 100,
     [int]$DeadCount = 0,
+    [int]$OtherFiles = 0,
     [int]$ThrottleLimit = 64,
     [string]$ModulePath = (Join-Path $PSScriptRoot '../..'),
-    [string]$WorkPath = (Join-Path ([System.IO.Path]::GetTempPath()) 'VbsScale')
+    [string]$WorkPath = [System.IO.Path]::GetTempPath()
 )
 
 $ErrorActionPreference = 'Stop'
 Import-Module -Name (Join-Path $ModulePath 'VbsMigration.psd1') -Force
-Remove-Item -Path $WorkPath -Recurse -Force -ErrorAction Ignore
-$null       = New-Item -ItemType Directory -Path $WorkPath
+$work       = Join-Path $WorkPath 'VbsScale'
+Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction Ignore
+$null       = New-Item -ItemType Directory -Path $work
 $newTestSet = Join-Path $PSScriptRoot 'New-ScaleTestSet.ps1'
 
 # The status that each sample must get, the same as in lab/expected-findings.csv.
@@ -51,8 +55,8 @@ $expected = @{
 # Runs a script block and returns its output and the time it took.
 function Measure-Step([scriptblock]$Step) {
     $watch  = [System.Diagnostics.Stopwatch]::StartNew()
-    $output = @(& $Step)
-    [pscustomobject]@{ Output = $output; Seconds = [math]::Round($watch.Elapsed.TotalSeconds, 1) }
+    $result = @(& $Step)
+    [pscustomobject]@{ Output = $result; Seconds = [math]::Round($watch.Elapsed.TotalSeconds, 1) }
 }
 
 # True when there are $Count different scripts and each one has the expected status (00001-MapDrives.vbs: FullyConverted).
@@ -70,8 +74,8 @@ function ConvertTo-ResultRow([string]$Test, [int]$Servers, [int]$Scripts, $Find,
 
 # 1. Many scripts on this computer, step by step.
 foreach ($count in $ScriptCount) {
-    $folder = Join-Path $WorkPath "scripts-$count"
-    $output = Join-Path $WorkPath "output-$count"
+    $folder = Join-Path $work "scripts-$count"
+    $output = Join-Path $work "output-$count"
     & $newTestSet -Path $folder -Count $count
 
     $find    = Measure-Step { Find-VbsUsage -Path $folder }
@@ -85,22 +89,26 @@ foreach ($count in $ScriptCount) {
 
 if (-not $ServerCount) { return }
 
-# 2. Many servers. They are all this computer, so each one shows the same C:\Scripts.
-& $newTestSet -Path 'C:\Scripts' -Count $ScriptsPerServer
-$output = Join-Path $WorkPath 'output-servers'
+# 2. Many servers. They are all this computer, so each one shows the same folder with scripts.
+$folder = Join-Path $work 'scripts-servers'
+$output = Join-Path $work 'output-servers'
+& $newTestSet -Path $folder -Count $ScriptsPerServer
 
-function Write-Config([string[]]$Server) {
-    $file = Join-Path $WorkPath 'scale.config.psd1'
-    Set-Content -LiteralPath $file -Value @"
+$settings = @"
 @{
     Domain        = 'not.used'
-    Servers       = @('$($Server -join "', '")')
+    Servers       = @('SERVERS')
     ThrottleLimit = $ThrottleLimit
-    ScanSources   = @{ ScheduledTasks = `$true; Folders = @('C:\Scripts') }
+    ScanSources   = @{ ScheduledTasks = `$true; Folders = @('$folder') }
     OutputPath    = '$output'
-    LogPath       = '$(Join-Path $WorkPath 'logs')'
+    LogPath       = '$(Join-Path $work 'logs')'
 }
 "@
+
+# Writes the configuration file for these servers and returns its path.
+function Write-Config([string[]]$Server) {
+    $file = Join-Path $work 'scale.config.psd1'
+    Set-Content -LiteralPath $file -Value $settings.Replace('SERVERS', $Server -join "', '")
     $file
 }
 
@@ -126,10 +134,16 @@ if ($DeadCount) {
 }
 
 # 3. The whole run with one command, and the hash of every original before and after.
-$before = (Get-ChildItem -Path 'C:\Scripts' -File | Get-FileHash).Hash -join ' '
+$before = (Get-ChildItem -Path $folder -File | Get-FileHash).Hash -join ' '
 $config = Write-Config -Server $servers
 $run    = Measure-Step { Invoke-VbsMigration -ConfigPath $config }
-$after  = (Get-ChildItem -Path 'C:\Scripts' -File | Get-FileHash).Hash -join ' '
+$after  = (Get-ChildItem -Path $folder -File | Get-FileHash).Hash -join ' '
 $rows   = @(Import-Csv -LiteralPath (Join-Path $output 'report.csv') | Where-Object Source -EQ 'Script folder')
 ConvertTo-ResultRow -Test 'Whole run (Invoke-VbsMigration)' -Servers $most -Scripts $rows.Count -Total $run.Seconds `
     -Correct ($before -eq $after -and (Test-Result -Result $rows -Count ($most * $ScriptsPerServer)))
+
+# 4. One server with many other files between the scripts.
+if ($OtherFiles) {
+    & $newTestSet -Path $folder -Count $ScriptsPerServer -OtherFiles $OtherFiles
+    Measure-Search -Test "Search one server, $OtherFiles other files" -Server 'SIM001' -Answering 1
+}

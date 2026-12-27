@@ -23,7 +23,12 @@ function Find-VbsOnServer {
 
         $start   = [datetime]::UtcNow
         $folders = @($Folder | Where-Object { Test-Path -LiteralPath $_ })
-        $files   = @(if ($folders) { Get-ChildItem -LiteralPath $folders -Recurse -File })
+        # -Filter lets Windows skip all other files, which is much faster than looking at every file in PowerShell.
+        $files   = @(if ($folders) {
+            foreach ($type in '*.vbs', '*.cmd', '*.bat', '*.ps1') {
+                Get-ChildItem -LiteralPath $folders -Filter $type -Recurse -File
+            }
+        })
 
         [pscustomobject]@{
             Scripts    = @($files | Where-Object Extension -EQ '.vbs' | ForEach-Object FullName)
