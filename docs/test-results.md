@@ -129,14 +129,27 @@ The options were tried on GitHub Actions, with every script in a new PowerShell 
 | `net.exe use /persistent:no` | No | Works, but its errors have to be turned into PowerShell errors |
 | `New-PSDrive -Persist`, then remove it from `HKCU:\Network` | No | Chosen |
 
-One small difference is left: `Remove-SmbMapping` also makes Windows forget a remembered drive, VBScript doesn't. A real second logon was not tested.
+One small difference is left: `Remove-SmbMapping` also makes Windows forget a remembered drive, VBScript doesn't.
 
-Another result: `cscript.exe` returns exit code 0 when a VBScript stops with an error. That's why the command looks at the error messages instead.
+### In the lab
+
+On 29 December 2026 with commit `ae2fb5a`. SRV01 was the test VM, and `C:\Scripts` and `C:\Shares` were the folders to compare. Before that, the lab check gave the same result as on 27 December: 7 of 7 right, original files unchanged.
+
+| Script | Session from DC01 (`-ComputerName`) | Session from the Hyper-V host (`-VMName`) | What both versions changed |
+|---|---|---|---|
+| `MapDrives.vbs` | `Same` | `Same` | Mapped H: and S:, created the folder `Documents` in the home folder |
+| `CopyDefaults.vbs` | `Same` | `Same` | Created `app-SRV01.ini` |
+
+Afterwards the files in `C:\Scripts` were unchanged, and no mapped drives were left on SRV01.
+
+### Exit codes
+
+`cscript.exe` returns exit code 0 when a VBScript stops with an error. That's why `Compare-VbsScript` looks at the error messages instead.
 
 ## Not tested yet
 
 - The converted scripts as a real logon script: started by the GPO, for a normal user such as `labuser1`.
-- `Compare-VbsScript` in the lab, with a real test VM, and the new network drive rules there.
+- A real second logon of the same user, after a converted script mapped the drives.
 - Converted printer commands on a real printer. The lab has no shared printer, so the tests only compare the text.
 
 The Pester tests also run converted scripts that create, copy and delete files, change the registry, and map and remove a network drive. For the drive, the share `C$` of the GitHub Actions computer stands in for a file server.
