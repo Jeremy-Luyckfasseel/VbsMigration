@@ -1,0 +1,38 @@
+name: Probe drives (temporary)
+on: push
+jobs:
+  probe:
+    runs-on: windows-latest
+    steps:
+      - shell: powershell
+        run: |
+          $t = $env:TEMP
+          function State ($name) { "{0,-55} remembered={1,-5} disk={2}" -f $name, (Test-Path HKCU:\Network\Y), (Get-CimInstance Win32_LogicalDisk -Filter "DeviceID='Y:'").ProviderName }
+          function Run ($name, $code) { Set-Content "$t\r.ps1" (@('$ErrorActionPreference = "Stop"') + $code); $out = cmd /c "powershell.exe -NoProfile -ExecutionPolicy Bypass -File $t\r.ps1 2>&1"; State "$name (exit $LASTEXITCODE)"; $out | Where-Object { $_ -match ' : |^out|rror' } | ForEach-Object { "      $_" } }
+          function Reset { cmd /c "net use Y: /delete /y >nul 2>&1" }
+          $map = @{
+            C   = 'New-PSDrive -Name Y -PSProvider FileSystem -Root "\\localhost\C$" -Persist -Scope Global; Remove-Item -LiteralPath "HKCU:\Network\Y"'
+            Net = 'net.exe use Y: "\\localhost\C$" /persistent:no; if ($LASTEXITCODE) { Write-Error "Could not map Y:" }'
+          }
+          $remove = [ordered]@{
+            PSDrive      = 'Remove-PSDrive -Name Y'
+            PSDriveForce = 'Remove-PSDrive -Name Y -Force'
+            GetFirst     = '$null = Get-PSDrive -Name Y; Remove-PSDrive -Name Y; "out: $(Test-Path Y:\Windows)"'
+            Smb          = 'Remove-SmbMapping -LocalPath "Y:" -Force'
+          }
+          Set-Content "$t\m.vbs" 'CreateObject("WScript.Network").MapNetworkDrive "Y:", "\\localhost\C$"'
+          Set-Content "$t\d.vbs" 'CreateObject("WScript.Network").RemoveNetworkDrive "Y:"'
+          foreach ($r in $remove.Keys) {
+            Reset; cscript.exe //NoLogo "$t\m.vbs"; State 'mapped by VBScript'; Run "  then $r" $remove[$r]
+            Reset; Run 'mapped by C' $map.C; Run "  then $r" $remove[$r]
+          }
+          Reset; Run 'mapped by -Persist only' 'New-PSDrive -Name Y -PSProvider FileSystem -Root "\\localhost\C$" -Persist -Scope Global'; Run '  then PSDrive' $remove.PSDrive
+          Reset; Run 'mapped by Net' $map.Net; Run '  Net again' $map.Net; Run '  then PSDrive' $remove.PSDrive
+          Reset; Run 'C again on a used letter, 1' $map.C; Run 'C again on a used letter, 2' $map.C
+          Reset; Run 'C, use and remove in one script' ($map.C, '"out: $(Test-Path Y:\Windows)"', 'Remove-PSDrive -Name Y')
+          cscript.exe //NoLogo "$t\m.vbs"; Run 'VBScript drive, remove and map again (NetlogonLogon)' ('Remove-PSDrive -Name Y', $map.C)
+          Reset; Run 'remove a drive that is not there: PSDrive' $remove.PSDrive; Run 'same: Smb' $remove.Smb
+          Reset; net.exe use Y: \\localhost\C$ /persistent:yes; cscript.exe //NoLogo "$t\d.vbs"; State 'remembered drive removed by VBScript'
+          Reset; net.exe use Y: \\localhost\C$ /persistent:yes; Run 'remembered drive removed by PSDrive' $remove.PSDrive
+          Reset; net.exe use Y: \\localhost\C$ /persistent:yes; Run 'remembered drive removed by Smb' $remove.Smb
+          Reset; exit 0
