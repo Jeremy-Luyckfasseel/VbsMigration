@@ -37,23 +37,16 @@ jobs:
           ./experiments/convert/Compare-ConvertTrial.ps1 | Out-String -Width 160
           ./experiments/validate/Compare-ValidateTrial.ps1 | Out-String -Width 200
 
-      # Temporary: is a mapped drive remembered for the next logon?
-      - name: Probe remembered drives
+      # Temporary: which command maps a drive that is not remembered?
+      - name: Probe New-SmbMapping
         if: always()
         run: |
-          Set-Content $env:TEMP\p.vbs 'CreateObject("WScript.Network").MapNetworkDrive "Y:", "\\localhost\C$"'
-          Set-Content $env:TEMP\p.ps1 'New-PSDrive -Name Y -PSProvider FileSystem -Root "\\localhost\C$" -Persist -Scope Global'
-          cscript.exe //NoLogo $env:TEMP\p.vbs
-          "vbs, exit $LASTEXITCODE, remembered: $(Test-Path HKCU:\Network\Y)"
+          function Show ($name) { "$name, exit $LASTEXITCODE, remembered: $(Test-Path HKCU:\Network\Y), disk: $((Get-CimInstance Win32_LogicalDisk -Filter "DeviceID='Y:'").ProviderName), PSDrive: $((powershell.exe -NoProfile -c "Get-PSDrive Y -ErrorAction 0").Name), path: $(Test-Path Y:\Windows)" }
+          Set-Content $env:TEMP\p.ps1 '$ErrorActionPreference = "Stop"', 'New-SmbMapping -LocalPath "Y:" -RemotePath "\\localhost\C$"', '"in script: $(Test-Path Y:\Windows)"'
+          foreach ($i in 1, 2) { cmd /c "powershell.exe -NoProfile -ExecutionPolicy Bypass -File $env:TEMP\p.ps1 2>&1"; Show "smb $i" }
           net.exe use Y: /delete /y
-          powershell.exe -NoProfile -ExecutionPolicy Bypass -File $env:TEMP\p.ps1
-          "ps1, exit $LASTEXITCODE, remembered: $(Test-Path HKCU:\Network\Y)"
-          Remove-Item HKCU:\Network\Y -ErrorAction SilentlyContinue -WhatIf
-          net.exe use
-          cmd /c "powershell.exe -NoProfile -ExecutionPolicy Bypass -File $env:TEMP\p.ps1 2>&1"
-          cmd /c "cscript.exe //NoLogo $env:TEMP\p.vbs 2>&1"
-          net.exe use Y: /delete /y
-          Set-Content $env:TEMP\e.vbs 'CreateObject("Scripting.FileSystemObject").CreateFolder "C:\Windows"'
-          cmd /c "cscript.exe //NoLogo $env:TEMP\e.vbs 2>&1"
-          "vbs with an error, exit $LASTEXITCODE"
+          Set-Content $env:TEMP\p.ps1 '$ErrorActionPreference = "Stop"', 'New-SmbMapping -LocalPath "Y:" -RemotePath "\\localhost\missing"', '"continued"'
+          cmd /c "powershell.exe -NoProfile -ExecutionPolicy Bypass -File $env:TEMP\p.ps1 2>&1"; Show 'smb missing share'
+          powershell.exe -NoProfile -c 'New-PSDrive -Name Y -PSProvider FileSystem -Root "\\localhost\C$" -Persist -Scope Global' ; Show 'psdrive'
+          net.exe use Y: /delete /y; Show 'after net use delete'
           exit 0

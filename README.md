@@ -94,6 +94,31 @@ A block that isn't supported, such as a loop, a function or an `If` with an unkn
 
 VBScript stops at the first error, unless the script says otherwise. PowerShell continues after most errors, so every converted script starts with `$ErrorActionPreference = 'Stop'`.
 
+### Comparing the old and the new script
+
+`FullyConverted` means that every line was recognised, not that the new script does the same. `Compare-VbsScript` tests that: it runs both versions on a test VM and compares what they changed.
+
+```powershell
+$session = New-PSSession -ComputerName SRV01        # the test VM
+Import-Csv C:\VbsMigration\Output\report.csv |
+    Where-Object Status -eq 'FullyConverted' |
+    Sort-Object -Property Path -Unique |
+    Compare-VbsScript -Session $session -Folder C:\Scripts
+```
+
+**The scripts really run.** Use a test VM that you can throw away, and make a checkpoint first. The command asks for confirmation for every script. Add `-Confirm:$false` to skip that.
+
+`-Folder` names the folders on the test VM that the scripts may change. They are put back after each script, so both start from the same situation.
+
+| Result | Meaning |
+|---|---|
+| `Same` | Both made the same changes |
+| `Different` | The changes differ, or only one of the two gave an error |
+| `NoEffect` | Neither changed anything that is compared, so the test proves nothing. For example when the files that the script needs are not on the test VM |
+| `Failed` | The comparison itself didn't work |
+
+It compares folders, the contents of files, and network drives. It doesn't compare the registry, printers or anything outside `-Folder`, and doesn't put those back either.
+
 ### Adding a conversion rule
 
 Every VBScript statement has its own file in `Rules/`. To support a new one, add a file and a test:
@@ -194,3 +219,8 @@ Invoke-ScriptAnalyzer -Path . -Recurse
 41. Microsoft Learn, *DirectoryInfo.GetFiles method* (`*.abc` also returns `.abcd`). https://learn.microsoft.com/en-us/dotnet/api/system.io.directoryinfo.getfiles
 42. IETF, *RFC 5737: IPv4 Address Blocks Reserved for Documentation*. https://www.rfc-editor.org/rfc/rfc5737
 43. Microsoft Learn, *Error message when you try to access a server locally by using its FQDN or its CNAME alias* (`DisableLoopbackCheck` and `DisableStrictNameChecking`). https://learn.microsoft.com/en-us/troubleshoot/windows-server/networking/accessing-server-locally-with-fqdn-cname-alias-denied
+44. Microsoft Learn, *robocopy* (`/E`, `/PURGE`, `/IS` and `/XJ`). https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/robocopy
+45. Microsoft Learn, *Return codes used by the Robocopy utility*. https://learn.microsoft.com/en-us/troubleshoot/windows-server/backup-and-storage/return-codes-used-robocopy-utility
+46. Microsoft Learn, *cscript* (`//NoLogo`). https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/cscript
+47. Microsoft Learn, *Compare-Object*. https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.utility/compare-object
+48. Microsoft Learn, *Win32_LogicalDisk class* (`DriveType` 4 is a network drive). https://learn.microsoft.com/en-us/windows/win32/cimwin32prov/win32-logicaldisk

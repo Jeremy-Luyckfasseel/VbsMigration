@@ -30,13 +30,17 @@ function Invoke-VbsTestRun {
                 if ($item.PSIsContainer) { "Folder $($item.FullName)" }
                 else { "File $($item.FullName) $((Get-FileHash -LiteralPath $item.FullName).Hash)" }
             }
-            Get-CimInstance -ClassName Win32_LogicalDisk -Filter 'DriveType = 4' |
-                ForEach-Object { "Drive $($_.DeviceID) $($_.ProviderName)" }
+            foreach ($drive in Get-CimInstance -ClassName Win32_LogicalDisk -Filter 'DriveType = 4') {
+                # Windows keeps the drives that come back at the next logon in this registry key.
+                $remembered = Test-Path -LiteralPath "HKCU:\Network\$($drive.DeviceID.Trim(':'))"
+                "Drive $($drive.DeviceID) $($drive.ProviderName)$(if ($remembered) { ' (remembered)' })"
+            }
         }
 
-        # /MIR makes the second folder equal to the first, so it also deletes what is extra there.
+        # /E copies all subfolders, /PURGE deletes what is extra in the second folder. So the second becomes equal to the first.
+        # /IS also copies files that look the same, /XJ skips links to other folders. Code 8 or higher means that something failed.
         function Copy-Folder ($From, $To) {
-            $null = robocopy.exe $From $To /MIR /IS /XJ /R:1 /W:1
+            $null = robocopy.exe $From $To /E /PURGE /IS /XJ /R:1 /W:1
             if ($LASTEXITCODE -ge 8) { throw "Could not copy $From to $To (robocopy code $LASTEXITCODE)." }
         }
 
@@ -58,7 +62,8 @@ function Invoke-VbsTestRun {
 
         $runs = foreach ($command in $commands) {
             try {
-                # cmd.exe writes the error messages (stream 2) to a file. Both languages use that stream for errors.
+                # cmd.exe writes the error messages (stream 2) to a file. The exit code is no use: cscript.exe also
+                # returns 0 when a VBScript stops with an error.
                 cmd.exe /c "$command >nul 2>$work\error.txt"
                 [pscustomobject]@{
                     State = @(Get-State)

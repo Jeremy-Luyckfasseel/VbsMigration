@@ -132,10 +132,12 @@ Describe 'Compare-VbsScript: with real scripts' -Skip:(-not $env:GITHUB_ACTIONS)
         $result.NewError | Should -Not -BeNullOrEmpty
     }
 
-    It 'compares a network drive and removes it again' {
+    It 'sees that only the converted script lets Windows remember a network drive, and removes the drive' {
         $result = Test-Script -Line 'Set n = CreateObject("WScript.Network")', 'n.MapNetworkDrive "Y:", "\\localhost\C$"'
-        $result.Result  | Should -Be 'Same' -Because ($result | Out-String)
+        $result.Result  | Should -Be 'Different' -Because ($result | Out-String)
         $result.Changes | Should -Be '=> Drive Y: \\localhost\C$'
-        Invoke-Command -Session $session { Test-Path -LiteralPath 'Y:\' } | Should -BeFalse
+        $result.Differences | Should -BeLike '*only after the new script: Drive Y: \\localhost\C$ (remembered)*'
+        Invoke-Command -Session $session { (Test-Path -LiteralPath 'Y:\'), (Test-Path -LiteralPath 'HKCU:\Network\Y') } |
+            Should -Be @($false, $false)
     }
 }
