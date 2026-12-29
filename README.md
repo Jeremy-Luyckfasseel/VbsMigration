@@ -81,6 +81,7 @@ The servers are scanned at the same time with PowerShell Remoting. When a server
 ### What is converted
 
 - `MapNetworkDrive`, `RemoveNetworkDrive`, `CreateFolder`, `CopyFile`, and the user name, computer name and domain
+- A drive that is removed with `RemoveNetworkDrive` is also forgotten by Windows, which VBScript doesn't do
 - `DeleteFile`. When no file matches a pattern such as `*.tmp`, VBScript gives an error and PowerShell doesn't
 - Registry: `RegWrite` (text and `REG_DWORD`), `RegRead` and `RegDelete` of one value under `HKLM` or `HKCU`
 - Environment variables with `ExpandEnvironmentStrings`
@@ -214,7 +215,7 @@ Invoke-ScriptAnalyzer -Path . -Recurse
 36. Microsoft Learn, *Add-Printer* (`-ConnectionName`). https://learn.microsoft.com/en-us/powershell/module/printmanagement/add-printer
 37. Microsoft Learn, *RegWrite Method* (creates keys and values). https://learn.microsoft.com/en-us/previous-versions/windows/internet-explorer/ie-developer/scripting-articles/yfdfhz1b(v=vs.84)
 38. Microsoft Learn, *Out-GridView* (`-PassThru`). https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.utility/out-gridview
-39. Microsoft Learn, *Remove-PSDrive* (also removes mapped network drives). https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.management/remove-psdrive
+39. Microsoft Learn, *Remove-SmbMapping*. https://learn.microsoft.com/en-us/powershell/module/smbshare/remove-smbmapping
 40. R. Bode, *Mastering the (steppable) pipeline*, PowerShell Community blog, 2023. https://devblogs.microsoft.com/powershell-community/mastering-the-steppable-pipeline
 41. Microsoft Learn, *DirectoryInfo.GetFiles method* (`*.abc` also returns `.abcd`). https://learn.microsoft.com/en-us/dotnet/api/system.io.directoryinfo.getfiles
 42. IETF, *RFC 5737: IPv4 Address Blocks Reserved for Documentation*. https://www.rfc-editor.org/rfc/rfc5737
@@ -224,3 +225,4 @@ Invoke-ScriptAnalyzer -Path . -Recurse
 46. Microsoft Learn, *cscript* (`//NoLogo`). https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/cscript
 47. Microsoft Learn, *Compare-Object*. https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.utility/compare-object
 48. Microsoft Learn, *Win32_LogicalDisk class* (`DriveType` 4 is a network drive). https://learn.microsoft.com/en-us/windows/win32/cimwin32prov/win32-logicaldisk
+49. Microsoft Tech Community, *New-SmbMapping not showing in Explorer until Explorer process is closed/restarted*, 2022. https://techcommunity.microsoft.com/discussions/windowspowershell/new-smbmapping-not-showing-in-explorer-until-explorer-process-is-closedrestarted/3406784

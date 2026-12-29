@@ -56,6 +56,8 @@ S: = \\SRV01\Shared
 
 `Administrator` had no home folder in the lab, so `C:\Shares\Home\Administrator` was created on SRV01 first. The drives were removed after the test.
 
+This was with the network drive rules of 27 December. They were changed on 29 December, see [Comparing the old and the new script](#comparing-the-old-and-the-new-script).
+
 One difference: `MapDrives.ps1` also prints the new drives and the new folder. The VBScript prints nothing.
 
 ## 7. Parallel scan
@@ -109,16 +111,32 @@ Report         : C:\VbsMigration\Output\report.html
 | The same kind of script, with a wrong folder name put in the new version | `Different`, with the name of the wrong folder |
 | Only the old version gives an error | `Different` |
 | Both versions give an error and change nothing | `NoEffect` |
-| A script that maps a network drive | `Different`, see below |
+| A script that maps a network drive | First `Different`, `Same` after the fix below |
 
-**What it found.** `MapNetworkDrive` maps a drive for this logon only. The converted script uses `New-PSDrive -Persist`, and then Windows also remembers the drive for the next logon. Mapping a letter that is already in use gives the error "The local device name is already in use", and a converted script stops at an error. So a logon script may fail at the second logon. That second logon itself was not tested.
+**What it found.** The first version of the network drive rules did not do the same as VBScript:
+
+| VBScript | First version | Problem | Now |
+|---|---|---|---|
+| `MapNetworkDrive` | `New-PSDrive -Persist` | Windows also remembers the drive for the next logon. Mapping a letter that is in use gives an error, and then a converted script stops. So a logon script may fail at the second logon. | The same command, and then the drive is removed from the list that Windows remembers (`HKCU:\Network`) |
+| `RemoveNetworkDrive` | `Remove-PSDrive` | Gives no error, but a drive that was mapped before the script started stays connected | `Remove-SmbMapping` |
+
+The options were tried on GitHub Actions, with every script in a new PowerShell process:
+
+| Command | Remembered by Windows | Result |
+|---|---|---|
+| `New-PSDrive -Persist` | Yes | Rejected |
+| `New-SmbMapping -Persistent $false` | No | Rejected: users report that Explorer doesn't show the drive until it restarts (README, source 49). Not tested here |
+| `net.exe use /persistent:no` | No | Works, but its errors have to be turned into PowerShell errors |
+| `New-PSDrive -Persist`, then remove it from `HKCU:\Network` | No | Chosen |
+
+One small difference is left: `Remove-SmbMapping` also makes Windows forget a remembered drive, VBScript doesn't. A real second logon was not tested.
 
 Another result: `cscript.exe` returns exit code 0 when a VBScript stops with an error. That's why the command looks at the error messages instead.
 
 ## Not tested yet
 
 - The converted scripts as a real logon script: started by the GPO, for a normal user such as `labuser1`.
-- `Compare-VbsScript` in the lab, with a real test VM.
+- `Compare-VbsScript` in the lab, with a real test VM, and the new network drive rules there.
 - Converted printer commands on a real printer. The lab has no shared printer, so the tests only compare the text.
 
 The Pester tests also run converted scripts that create, copy and delete files, change the registry, and map and remove a network drive. For the drive, the share `C$` of the GitHub Actions computer stands in for a file server.
