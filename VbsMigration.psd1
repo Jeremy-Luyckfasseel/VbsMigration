@@ -8,7 +8,7 @@
     RequiredModules   = @('PSScriptAnalyzer')
 
     # Public functions are added here one by one as they are written.
-    FunctionsToExport = @('Invoke-VbsMigration', 'Find-VbsUsage', 'Convert-VbsScript', 'New-VbsMigrationReport')
+    FunctionsToExport = @('Invoke-VbsMigration', 'Find-VbsUsage', 'Convert-VbsScript', 'New-VbsMigrationReport', 'Compare-VbsScript')
     CmdletsToExport   = @()
     VariablesToExport = @()
     AliasesToExport   = @()

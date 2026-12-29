@@ -99,9 +99,26 @@ ReadinessScore : 100
 Report         : C:\VbsMigration\Output\report.html
 ```
 
+## Comparing the old and the new script
+
+`Compare-VbsScript` was tested with real scripts on GitHub Actions, 29 December 2026, in Windows PowerShell 5.1 and PowerShell 7. The GitHub computer connected to itself, so it stood in for the test VM.
+
+| Test | Result |
+|---|---|
+| A script that copies a file, creates a folder and deletes a file | `Same`, and the folder was put back |
+| The same kind of script, with a wrong folder name put in the new version | `Different`, with the name of the wrong folder |
+| Only the old version gives an error | `Different` |
+| Both versions give an error and change nothing | `NoEffect` |
+| A script that maps a network drive | `Different`, see below |
+
+**What it found.** `MapNetworkDrive` maps a drive for this logon only. The converted script uses `New-PSDrive -Persist`, and then Windows also remembers the drive for the next logon. Mapping a letter that is already in use gives the error "The local device name is already in use", and a converted script stops at an error. So a logon script may fail at the second logon. That second logon itself was not tested.
+
+Another result: `cscript.exe` returns exit code 0 when a VBScript stops with an error. That's why the command looks at the error messages instead.
+
 ## Not tested yet
 
 - The converted scripts as a real logon script: started by the GPO, for a normal user such as `labuser1`.
+- `Compare-VbsScript` in the lab, with a real test VM.
 - Converted printer commands on a real printer. The lab has no shared printer, so the tests only compare the text.
 
 The Pester tests also run converted scripts that create, copy and delete files, change the registry, and map and remove a network drive. For the drive, the share `C$` of the GitHub Actions computer stands in for a file server.
