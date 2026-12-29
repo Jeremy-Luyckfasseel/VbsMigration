@@ -117,7 +117,7 @@ Import-Csv C:\VbsMigration\Output\report.csv |
 | `NoEffect` | Neither changed anything that is compared, so the test proves nothing. For example when the files that the script needs are not on the test VM |
 | `Failed` | The comparison itself didn't work |
 
-It compares folders, the contents of files, and network drives. It doesn't compare the registry, printers or anything outside `-Folder`, and doesn't put those back either.
+It compares folders, the contents of files, and network drives (also whether Windows remembers them for the next logon). It doesn't compare the registry, printers or anything outside `-Folder`, and doesn't put those back either.
 
 ### Adding a conversion rule
 

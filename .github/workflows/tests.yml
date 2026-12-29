@@ -36,14 +36,3 @@ jobs:
         run: |
           ./experiments/convert/Compare-ConvertTrial.ps1 | Out-String -Width 160
           ./experiments/validate/Compare-ValidateTrial.ps1 | Out-String -Width 200
-
-      # Temporary: which command maps a drive that is not remembered?
-      - name: Probe New-SmbMapping -Persistent
-        if: always()
-        run: |
-          function Show ($name) { "$name, exit $LASTEXITCODE, remembered: $(Test-Path HKCU:\Network\Y), disk: $((Get-CimInstance Win32_LogicalDisk -Filter "DeviceID='Y:'").ProviderName), path: $(Test-Path Y:\Windows)" }
-          Set-Content $env:TEMP\p.ps1 '$ErrorActionPreference = "Stop"', 'New-SmbMapping -LocalPath "Y:" -RemotePath "\\localhost\C$" -Persistent $false', '"in script: $(Test-Path Y:\Windows)"', '"other: $(Get-ChildItem Y:\ | Select-Object -First 1)"'
-          cmd /c "powershell.exe -NoProfile -ExecutionPolicy Bypass -File $env:TEMP\p.ps1 2>&1"; Show 'smb not persistent'
-          powershell.exe -NoProfile -c 'Remove-PSDrive -Name Y'; Show 'after Remove-PSDrive'
-          net.exe use
-          exit 0
