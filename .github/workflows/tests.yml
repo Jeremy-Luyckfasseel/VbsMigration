@@ -36,3 +36,24 @@ jobs:
         run: |
           ./experiments/convert/Compare-ConvertTrial.ps1 | Out-String -Width 160
           ./experiments/validate/Compare-ValidateTrial.ps1 | Out-String -Width 200
+
+      # Temporary: is a mapped drive remembered for the next logon?
+      - name: Probe remembered drives
+        if: always()
+        run: |
+          Set-Content $env:TEMP\p.vbs 'CreateObject("WScript.Network").MapNetworkDrive "Y:", "\\localhost\C$"'
+          Set-Content $env:TEMP\p.ps1 'New-PSDrive -Name Y -PSProvider FileSystem -Root "\\localhost\C$" -Persist -Scope Global'
+          cscript.exe //NoLogo $env:TEMP\p.vbs
+          "vbs, exit $LASTEXITCODE, remembered: $(Test-Path HKCU:\Network\Y)"
+          net.exe use Y: /delete /y
+          powershell.exe -NoProfile -ExecutionPolicy Bypass -File $env:TEMP\p.ps1
+          "ps1, exit $LASTEXITCODE, remembered: $(Test-Path HKCU:\Network\Y)"
+          Remove-Item HKCU:\Network\Y -ErrorAction SilentlyContinue -WhatIf
+          net.exe use
+          cmd /c "powershell.exe -NoProfile -ExecutionPolicy Bypass -File $env:TEMP\p.ps1 2>&1"
+          cmd /c "cscript.exe //NoLogo $env:TEMP\p.vbs 2>&1"
+          net.exe use Y: /delete /y
+          Set-Content $env:TEMP\e.vbs 'CreateObject("Scripting.FileSystemObject").CreateFolder "C:\Windows"'
+          cmd /c "cscript.exe //NoLogo $env:TEMP\e.vbs 2>&1"
+          "vbs with an error, exit $LASTEXITCODE"
+          exit 0
