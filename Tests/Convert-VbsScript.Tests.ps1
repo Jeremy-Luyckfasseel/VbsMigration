@@ -21,13 +21,13 @@ Describe 'Convert-VbsLine: supported lines' {
            Expected = '' }
         @{ Name = 'MapNetworkDrive'
            Vbs = 'objNetwork.MapNetworkDrive "S:", "\\SRV01\Shared"'
-           Expected = 'New-PSDrive -Name S -PSProvider FileSystem -Root ''\\SRV01\Shared'' -Persist -Scope Global' }
+           Expected = 'New-PSDrive -Name S -PSProvider FileSystem -Root ''\\SRV01\Shared'' -Persist -Scope Global; if ($?) { Remove-Item -LiteralPath ''HKCU:\Network\S'' -ErrorAction Ignore }' }
         @{ Name = 'RemoveNetworkDrive'
            Vbs = 'objNetwork.RemoveNetworkDrive "P:"'
-           Expected = 'Remove-PSDrive -Name P' }
+           Expected = 'Remove-SmbMapping -LocalPath ''P:'' -Force' }
         @{ Name = 'lower case, other spacing and a joined value'
            Vbs = '  net.mapnetworkdrive   "S:"  ,"\\SRV01\"&net.computername'
-           Expected = 'New-PSDrive -Name S -PSProvider FileSystem -Root (''\\SRV01\'' + $env:COMPUTERNAME) -Persist -Scope Global' }
+           Expected = 'New-PSDrive -Name S -PSProvider FileSystem -Root (''\\SRV01\'' + $env:COMPUTERNAME) -Persist -Scope Global; if ($?) { Remove-Item -LiteralPath ''HKCU:\Network\S'' -ErrorAction Ignore }' }
         @{ Name = 'CreateFolder with a comment behind it'
            Vbs = 'objFSO.CreateFolder "C:\Data" '' the "data" folder'
            Expected = 'New-Item -ItemType Directory -Path ''C:\Data''' }
@@ -150,7 +150,7 @@ Describe 'Convert-VbsCode: blocks' {
         $results.Text | Should -Be @(
             '$strRoot = ''\\SRV01\'''
             '$strPath = ($STRROOT + $env:USERNAME)'
-            'if ($strPath -cne '''') { New-PSDrive -Name H -PSProvider FileSystem -Root $strPath -Persist -Scope Global }'
+            'if ($strPath -cne '''') { New-PSDrive -Name H -PSProvider FileSystem -Root $strPath -Persist -Scope Global; if ($?) { Remove-Item -LiteralPath ''HKCU:\Network\H'' -ErrorAction Ignore } }'
         )
     }
 
@@ -423,19 +423,42 @@ Describe 'Converted scripts when they run' {
 
     # Only on GitHub Actions, so it never touches a drive Y: that someone really uses.
     # C$ of the same computer stands in for a file server.
-    It 'maps a network drive and removes it again' -Skip:(-not $env:GITHUB_ACTIONS) {
-        try {
-            Write-VbsFile -Path $vbs -Line 'n.MapNetworkDrive "Y:", "\\localhost\C$"'
-            $null = & (Convert-VbsScript -Path $vbs -OutputPath $TestDrive -Force).OutputFile
-            Get-CimInstance -ClassName Win32_LogicalDisk -Filter "DeviceID='Y:'" |
-                Select-Object -ExpandProperty ProviderName | Should -Be '\\localhost\C$'
-
-            Write-VbsFile -Path $vbs -Line 'n.RemoveNetworkDrive "Y:"'
-            & (Convert-VbsScript -Path $vbs -OutputPath $TestDrive -Force).OutputFile
-            Get-CimInstance -ClassName Win32_LogicalDisk -Filter "DeviceID='Y:'" | Should -BeNullOrEmpty
+    Context 'network drives' -Skip:(-not $env:GITHUB_ACTIONS) {
+        BeforeAll {
+            # Every script gets its own powershell.exe, as at a logon. Returns the exit code: 0 is no error.
+            function Invoke-Converted ([string[]]$Line) {
+                Write-VbsFile -Path $vbs -Line $Line
+                $file = (Convert-VbsScript -Path $vbs -OutputPath $TestDrive -Force).OutputFile
+                $null = cmd.exe /c "powershell.exe -NoProfile -ExecutionPolicy Bypass -File ""$file"" 2>&1"
+                $LASTEXITCODE
+            }
+            function Get-DriveY { (Get-CimInstance -ClassName Win32_LogicalDisk -Filter "DeviceID='Y:'").ProviderName }
         }
-        finally {
-            Remove-PSDrive -Name Y -ErrorAction SilentlyContinue
+
+        AfterEach { $null = cmd.exe /c 'net.exe use Y: /delete /y 2>&1' }
+
+        It 'maps a drive that Windows does not remember, and removes it in a later script' {
+            Invoke-Converted 'n.MapNetworkDrive "Y:", "\\localhost\C$"' | Should -Be 0
+            Get-DriveY | Should -Be '\\localhost\C$'
+            'HKCU:\Network\Y' | Should -Not -Exist
+
+            Invoke-Converted 'n.RemoveNetworkDrive "Y:"' | Should -Be 0
+            Get-DriveY | Should -BeNullOrEmpty
+        }
+
+        It 'removes a drive that was there before and maps the letter again' {
+            $null = net.exe use Y: '\\localhost\C$' /persistent:no
+            Invoke-Converted 'n.RemoveNetworkDrive "Y:"', 'n.MapNetworkDrive "Y:", "\\localhost\ADMIN$"' | Should -Be 0
+            Get-DriveY | Should -Be '\\localhost\ADMIN$'
+        }
+
+        It 'gives an error for a letter that is in use, and leaves that drive alone' {
+            $null = net.exe use Y: '\\localhost\C$' /persistent:yes
+            $null = Invoke-Converted 'On Error Resume Next', 'n.MapNetworkDrive "Y:", "\\localhost\ADMIN$"'
+            Get-DriveY | Should -Be '\\localhost\C$'
+            'HKCU:\Network\Y' | Should -Exist
+
+            Invoke-Converted 'n.MapNetworkDrive "Y:", "\\localhost\ADMIN$"' | Should -Be 1
         }
     }
 

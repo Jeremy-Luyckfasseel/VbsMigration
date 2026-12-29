@@ -132,12 +132,24 @@ Describe 'Compare-VbsScript: with real scripts' -Skip:(-not $env:GITHUB_ACTIONS)
         $result.NewError | Should -Not -BeNullOrEmpty
     }
 
-    It 'sees that only the converted script lets Windows remember a network drive, and removes the drive' {
-        $result = Test-Script -Line 'Set n = CreateObject("WScript.Network")', 'n.MapNetworkDrive "Y:", "\\localhost\C$"'
-        $result.Result  | Should -Be 'Different' -Because ($result | Out-String)
-        $result.Changes | Should -Be '=> Drive Y: \\localhost\C$'
-        $result.Differences | Should -BeLike '*only after the new script: Drive Y: \\localhost\C$ (remembered)*'
-        Invoke-Command -Session $session { (Test-Path -LiteralPath 'Y:\'), (Test-Path -LiteralPath 'HKCU:\Network\Y') } |
-            Should -Be @($false, $false)
+    Context 'network drives' {
+        BeforeAll { $line = 'Set n = CreateObject("WScript.Network")', 'n.MapNetworkDrive "Y:", "\\localhost\C$"' }
+
+        AfterEach {
+            Invoke-Command -Session $session { (Test-Path -LiteralPath 'Y:\'), (Test-Path -LiteralPath 'HKCU:\Network\Y') } |
+                Should -Be @($false, $false) -Because 'the drive must be removed after the comparison'
+        }
+
+        It 'gives Same for a network drive' {
+            $result = Test-Script -Line $line
+            $result.Result  | Should -Be 'Same' -Because ($result | Out-String)
+            $result.Changes | Should -Be '=> Drive Y: \\localhost\C$'
+        }
+
+        It 'gives Different when only the new script makes Windows remember the drive' {
+            $result = Test-Script -Line $line -Replace 'HKCU:\Network\Y', 'HKCU:\Network\Z'
+            $result.Result      | Should -Be 'Different' -Because ($result | Out-String)
+            $result.Differences | Should -BeLike '*only after the new script: Drive Y: \\localhost\C$ (remembered)*'
+        }
     }
 }
