@@ -53,6 +53,6 @@ The biggest problem is not the translation, but that nobody knows what runs. So 
 | Nobody knows which scripts run where, and they are spread out | `Find-VbsUsage` searches SYSVOL, GPOs, user accounts, scheduled tasks and folders, on all servers at the same time |
 | Converting by hand is slow and easy to get wrong | `Convert-VbsScript` uses fixed rules, one file per statement |
 | A half converted script looks fine | A status for every script, and a block at the top of scripts that need review |
-| Nobody dares to change an unknown script | The original is never changed, and `Compare-VbsScript` shows whether the new script does the same |
+| Nobody dares to change an unknown script | The original is never changed, and `Compare-VbsScript` shows whether the new script makes the same changes to files, folders and network drives |
 
 The module doesn't solve everything. Server names and paths stay in the converted scripts, copies with small differences are not grouped, and someone still has to put the new scripts in place.
