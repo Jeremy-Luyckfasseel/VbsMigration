@@ -146,10 +146,36 @@ Afterwards the files in `C:\Scripts` were unchanged, and no mapped drives were l
 
 `cscript.exe` returns exit code 0 when a VBScript stops with an error. That's why `Compare-VbsScript` looks at the error messages instead.
 
+## A converted script as a real logon script
+
+On 30 December 2026 a GPO started the converted `MapDrives.ps1` for the normal user `labuser1` on SRV01. The script came straight from the output folder, without changes. SRV01 was restarted before every logon, and `labuser1` was logged on automatically.
+
+| Logon | Script started by | Result | Script time |
+|---|---|---|---|
+| 1 | The original GPO: `MapDrives.vbs` | H:, S: and `H:\Documents` | Less than 1 second |
+| 2 | A temporary GPO: `MapDrives.ps1` | The same | 7 seconds |
+| 3 | The same temporary GPO, second logon | The same | 8 seconds |
+
+- **Mapped drives:** H: was `\\SRV01\Home\labuser1` and S: was `\\SRV01\Shared`, read in the desktop session of `labuser1`. Windows didn't remember them after any of the logons.
+- **Made by the new script:** the link of the original GPO was off during logons 2 and 3. `Documents` was deleted before logon 2, and made again by `labuser1` while the script ran.
+- **Drive P:** was there at all three logons. It fits `NetlogonLogon.vbs`, which is still set on the user account and maps P: to that folder.
+
+From the event logs of SRV01 at logon 2:
+
+```text
+14:38:37 [4018] Starting Logon script for LAB\labuser1.
+14:38:39 [400]  -ExecutionPolicy ByPass -File MapDrives.ps1
+14:38:45 [5018] Completed Logon script for LAB\labuser1 in 7 seconds.
+```
+
+So Windows starts a PowerShell logon script from a GPO with the execution policy `ByPass`.
+
+**One check failed.** The test also wanted to show that H: and S: were not there before the script. It looked about 30 seconds after the script had finished, so the drives were already there, with the old script too. That the script mapped them follows from the points above, not from a direct look.
+
+The temporary GPO was made with commands, not in the Group Policy editor. Afterwards the lab was put back and checked: the original scripts were unchanged.
+
 ## Not tested yet
 
-- The converted scripts as a real logon script: started by the GPO, for a normal user such as `labuser1`.
-- A real second logon of the same user, after a converted script mapped the drives.
 - Converted printer commands on a real printer. The lab has no shared printer, so the tests only compare the text.
 
 The Pester tests also run converted scripts that create, copy and delete files, change the registry, and map and remove a network drive. For the drive, the share `C$` of the GitHub Actions computer stands in for a file server.
