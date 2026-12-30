@@ -151,8 +151,12 @@ You need administrator rights on the servers, because their files are read throu
 | `Config/` | Example configuration file |
 | `Tests/` | Pester tests, run by GitHub Actions on every push |
 | `lab/` | Test lab: build script, answer file, sample VBScripts and the script that places them |
-| `docs/` | Documentation: lab setup guide, design experiments, test results and scale test |
+| `docs/` | Documentation: analysis, lab setup guide, design experiments, test results and scale test |
 | `experiments/` | Small trials behind the design choices and the scale test, not part of the module |
+
+## Analysis
+
+The situation in a company with old VBScripts, a SWOT, and what I learned since the proposal: [docs/analysis.md](docs/analysis.md).
 
 ## Design choices
 
@@ -233,3 +237,5 @@ The module itself contains no AI. It converts scripts with the fixed rules in `R
 48. Microsoft Learn, *Win32_LogicalDisk class* (`DriveType` 4 is a network drive). https://learn.microsoft.com/en-us/windows/win32/cimwin32prov/win32-logicaldisk
 49. Microsoft Tech Community, *New-SmbMapping not showing in Explorer until Explorer process is closed/restarted*, 2022. https://techcommunity.microsoft.com/discussions/windowspowershell/new-smbmapping-not-showing-in-explorer-until-explorer-process-is-closedrestarted/3406784
 50. Anthropic, *Claude*, AI assistant, see [Use of AI](#use-of-ai). https://claude.ai
+51. Microsoft, *VBScript deprecation: Frequently asked questions*, Windows IT Pro Blog, 2026. https://techcommunity.microsoft.com/blog/windows-itpro-blog/vbscript-deprecation-frequently-asked-questions/4581478
+52. MITRE ATT&CK, *Command and Scripting Interpreter: Visual Basic* (T1059.005). https://attack.mitre.org/techniques/T1059/005/
