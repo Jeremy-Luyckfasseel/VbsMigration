@@ -2,7 +2,7 @@
 
 A PowerShell module that finds where VBScript is used in a Windows/Active Directory environment, inventories it, converts common patterns to PowerShell and validates the result.
 
-> Status: the basic version from the proposal is complete. Extras are being added.
+> Status: the basic version and the first five extras from the proposal are complete. The sixth extra, replacing scripts automatically in the GPO or scheduled task, was dropped on the advice of the teacher. You put the new scripts in place yourself.
 
 ## Why
 
@@ -151,8 +151,12 @@ You need administrator rights on the servers, because their files are read throu
 | `Config/` | Example configuration file |
 | `Tests/` | Pester tests, run by GitHub Actions on every push |
 | `lab/` | Test lab: build script, answer file, sample VBScripts and the script that places them |
-| `docs/` | Documentation: lab setup guide, design experiments, test results and scale test |
+| `docs/` | Documentation: analysis, lab setup guide, design experiments, test results and scale test |
 | `experiments/` | Small trials behind the design choices and the scale test, not part of the module |
+
+## Analysis
+
+The situation in a company with old VBScripts, a SWOT, and what I learned since the proposal: [docs/analysis.md](docs/analysis.md).
 
 ## Design choices
 
@@ -174,6 +178,12 @@ See [docs/lab-setup.md](docs/lab-setup.md). `lab/Test-VbsLab.ps1` runs the modul
 Invoke-Pester -Path .\Tests
 Invoke-ScriptAnalyzer -Path . -Recurse
 ```
+
+## Use of AI
+
+I used Claude, an AI assistant from Anthropic, to help with programming, testing and documentation. A large part of the code was written that way.
+
+The module itself contains no AI. It converts scripts with the fixed rules in `Rules/`, so the same script always gives the same result, and it doesn't send scripts to an outside service.
 
 ## Sources
 
@@ -226,3 +236,6 @@ Invoke-ScriptAnalyzer -Path . -Recurse
 47. Microsoft Learn, *Compare-Object*. https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.utility/compare-object
 48. Microsoft Learn, *Win32_LogicalDisk class* (`DriveType` 4 is a network drive). https://learn.microsoft.com/en-us/windows/win32/cimwin32prov/win32-logicaldisk
 49. Microsoft Tech Community, *New-SmbMapping not showing in Explorer until Explorer process is closed/restarted*, 2022. https://techcommunity.microsoft.com/discussions/windowspowershell/new-smbmapping-not-showing-in-explorer-until-explorer-process-is-closedrestarted/3406784
+50. Anthropic, *Claude*, AI assistant, see [Use of AI](#use-of-ai). https://claude.ai
+51. Microsoft, *VBScript deprecation: Frequently asked questions*, Windows IT Pro Blog, 2026. https://techcommunity.microsoft.com/blog/windows-itpro-blog/vbscript-deprecation-frequently-asked-questions/4581478
+52. MITRE ATT&CK, *Command and Scripting Interpreter: Visual Basic* (T1059.005). https://attack.mitre.org/techniques/T1059/005/
